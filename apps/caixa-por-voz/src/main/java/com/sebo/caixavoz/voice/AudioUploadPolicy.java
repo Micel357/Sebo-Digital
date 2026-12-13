@@ -71,7 +71,11 @@ public class AudioUploadPolicy {
                     throw new AudioPayloadInvalidoException("Formato aceito: WAV PCM sem compressão");
                 }
                 if (audioFormat == 0xFFFE) {
-                    if (chunkLength < 40 || unsignedShort(wav, (int) chunkData + 16) < 22
+                    if (chunkLength < 40) {
+                        throw new AudioPayloadInvalidoException("Bloco PCM extensível WAV truncado");
+                    }
+                    long extensionSize = unsignedShort(wav, (int) chunkData + 16);
+                    if (extensionSize < 22 || 18L + extensionSize > chunkLength
                             || !isPcmSubFormat(wav, (int) chunkData + 24)) {
                         throw new AudioPayloadInvalidoException("WAV extensível deve declarar subtipo PCM");
                     }
@@ -81,7 +85,9 @@ public class AudioUploadPolicy {
                             || (channelMask != 0 && Long.bitCount(channelMask) != channels)) {
                         throw new AudioPayloadInvalidoException("Metadados PCM extensível inconsistentes");
                     }
-                }                if (channels < 1 || channels > 2 || sampleRate < 8000 || sampleRate > 96000
+                }
+
+                if (channels < 1 || channels > 2 || sampleRate < 8000 || sampleRate > 96000
                         || (bitsPerSample != 8 && bitsPerSample != 16
                                 && bitsPerSample != 24 && bitsPerSample != 32)) {
                     throw new AudioPayloadInvalidoException("Parâmetros PCM WAV não suportados");
@@ -115,6 +121,7 @@ public class AudioUploadPolicy {
                     "Áudio deve ter no máximo " + maxDurationSeconds + " segundos");
         }
     }
+
     private String ascii(byte[] bytes, int offset, int length) {
         return new String(bytes, offset, length, StandardCharsets.US_ASCII);
     }
@@ -132,6 +139,7 @@ public class AudioUploadPolicy {
                 && bytes[offset + 14] == (byte) 0x9b
                 && bytes[offset + 15] == 0x71;
     }
+
     private int unsignedShort(byte[] bytes, int offset) {
         return (bytes[offset] & 0xff) | ((bytes[offset + 1] & 0xff) << 8);
     }
