@@ -130,6 +130,9 @@ class IdentidadeAcervoTest {
         Compra duas = compra(livro);
         duas.setQuantidade(2);
         assertThrows(IllegalArgumentException.class, () -> compras.adicionarCompra(duas));
+        Compra idInvalido = compra(livro);
+        idInvalido.setIdLivro(-1);
+        assertThrows(IllegalArgumentException.class, () -> compras.adicionarCompra(idInvalido));
         assertThrows(Exception.class, () -> livros.adicionarLivro(null));
         assertThrows(Exception.class, () -> funcionarios.adicionarFuncionario(null));
         assertEquals(0, compras.getTotalCompras());

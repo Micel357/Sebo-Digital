@@ -35,6 +35,9 @@ public class CompraService {
             throw new Exception("Cliente não cadastrado");
         }
 
+        if (compra.getIdLivro() < 0) {
+            throw new IllegalArgumentException("ID do exemplar inválido");
+        }
         Livro exemplar = compra.getIdLivro() > 0
                 ? livroService.buscarPorId(compra.getIdLivro())
                 : livroService.buscarPorTitulo(compra.getTituloLivro());
