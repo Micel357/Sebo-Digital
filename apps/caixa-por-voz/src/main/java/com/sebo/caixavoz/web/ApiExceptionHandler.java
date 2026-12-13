@@ -3,6 +3,7 @@ package com.sebo.caixavoz.web;
 import com.sebo.caixavoz.despesa.DespesaInvalidaException;
 import com.sebo.caixavoz.despesa.IdempotencyConflictException;
 import com.sebo.caixavoz.despesa.IdempotencyKeyInvalidaException;
+import com.sebo.caixavoz.catalogo.TituloCatalogoInvalidoException;
 import com.sebo.caixavoz.voice.AudioFormatInvalidoException;
 import com.sebo.caixavoz.voice.AudioMuitoGrandeException;
 import com.sebo.caixavoz.voice.AudioPayloadInvalidoException;
@@ -31,6 +32,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IdempotencyConflictException.class)
     public ResponseEntity<RespostaErro> chaveReutilizada(IdempotencyConflictException exception) {
         return error(HttpStatus.CONFLICT, "CHAVE_IDEMPOTENCIA_REUTILIZADA", exception.getMessage());
+    }
+
+    @ExceptionHandler(TituloCatalogoInvalidoException.class)
+    public ResponseEntity<RespostaErro> tituloCatalogoInvalido(TituloCatalogoInvalidoException exception) {
+        return error(HttpStatus.BAD_REQUEST, "TITULO_INVALIDO", exception.getMessage());
     }
 
     @ExceptionHandler({MethodArgumentNotValidException.class, HttpMessageNotReadableException.class})

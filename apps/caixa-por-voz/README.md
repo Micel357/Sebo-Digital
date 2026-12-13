@@ -1,10 +1,25 @@
 # Caixa do Sebo por Voz
 
-Laboratório acadêmico de livro-caixa de despesas operacionais fictícias, separado das compras do Sebo Digital. Não confirma pagamento nem movimenta dinheiro. O servidor escuta somente em `127.0.0.1`.
+Módulo acadêmico autocontido para registrar despesas operacionais fictícias de um sebo. O livro-caixa é separado das compras de livros do sistema principal; não confirma pagamentos nem movimenta dinheiro. O servidor fica vinculado a `127.0.0.1`.
 
-## Rodar e testar
+## Requisitos e execução local
 
-Requer JDK 25, Gradle Wrapper 9.4.1 (SHA-256 fixado) e MySQL 8 em loopback para executar a aplicação. No PowerShell, prepare um banco **novo e descartável** e configure credenciais locais:
+- JDK 25 instalado e selecionado em `JAVA_HOME` (o wrapper baixa Gradle 9.4.1 com SHA-256 fixado).
+- MySQL 8.0 em loopback para executar a aplicação; os testes usam H2 em memória e não dependem de MySQL, Docker ou chave de IA.
+
+Em checkout limpo, instale o artefato Java 11 do núcleo apenas no repositório Maven local. Execute dentro desta pasta com JDK 11 e Maven 3.9.11 disponíveis:
+
+```powershell
+$env:JAVA_HOME = 'C:\caminho\para\jdk-11'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+Push-Location ..\..
+mvn -DskipTests install
+Pop-Location
+```
+
+O módulo resolve exclusivamente o grupo `com.sebo` do `%USERPROFILE%\.m2\repository` e busca as demais dependências no Maven Central. O artefato está declarado sem dependências transitivas, evitando trazer dependências de teste do núcleo.
+
+No PowerShell, selecione seu JDK 25 e prepare um banco **local descartável novo** para a demonstração:
 
 ```powershell
 $env:JAVA_HOME = 'C:\caminho\para\jdk-25'
@@ -16,9 +31,18 @@ $env:CAIXA_DB_PASSWORD = 'sua-senha-local'
 .\gradlew.bat bootRun
 ```
 
-O script cria `caixa_sebo_demo` e falha se esse banco já existir. O schema é validado na inicialização; nenhum SQL Server do Sebo é usado. Para voz com OpenAI, defina `OPENAI_API_KEY` no ambiente e execute `.\gradlew.bat bootRun --args='--spring.profiles.active=real'`. Nenhuma chamada paga foi feita. Sem chave, o perfil `demo` mantém REST disponível e responde erro claro na rota de voz.
+O script SQL cria `caixa_sebo_demo` e a tabela de despesas, e falha se o banco já existir para não reutilizá-lo silenciosamente. `ddl-auto=validate` verifica o schema; a aplicação conecta somente a `127.0.0.1` e não acessa o SQL Server do Sebo. Para rodar a voz com os adaptadores reais, configure `OPENAI_API_KEY` somente no ambiente do processo e ative o perfil `real` (que também carrega a configuração local do banco):
 
-Para os testes sem MySQL, Docker ou credenciais:
+```powershell
+$env:OPENAI_API_KEY = 'sua-chave-fornecida-localmente'
+.\gradlew.bat bootRun --args='--spring.profiles.active=real'
+```
+
+O perfil `real` chama os modelos configurados de transcrição, chat e síntese. Nenhuma chamada paga foi feita para validar este módulo. Sem chave, a rota de voz responde com falha de transcrição no perfil `demo`; a API REST de despesas continua disponível.
+
+Para executar a suíte sem MySQL ou credenciais:
+
+Use a instalação Maven do núcleo descrita acima uma vez por checkout limpo, pois o catálogo usa esse artefato local; o banco de teste do módulo continua sendo H2.
 
 ```powershell
 $env:JAVA_HOME = 'C:\caminho\para\jdk-25'
@@ -26,10 +50,33 @@ $env:Path = "$env:JAVA_HOME\bin;$env:Path"
 .\gradlew.bat clean build
 ```
 
-## API e limites
+## API
 
-`POST /api/despesas` recebe JSON com `descricao`, `categoria` e `valorCentavos` (centavos inteiros, de 1 a 5.000.000). Toda gravação exige `Idempotency-Key` UUID: replay igual reutiliza o recibo; a mesma chave com conteúdo diferente retorna 409. Consulte por `GET /api/despesas?categoria=EMBALAGENS`.
+Toda gravação exige `Idempotency-Key` no formato UUID. Repetir a chave com os mesmos dados reaproveita o recibo e não duplica a linha; usar a mesma chave com dados diferentes retorna `409 Conflict`. O registro persiste atomicamente antes de responder. Valores REST são **centavos inteiros**, de `1` a `5000000` (R$ 0,01 a R$ 50.000,00); decimais, zero e negativos são rejeitados.
 
-`POST /api/voz` recebe multipart `audio` em WAV (até 10 MiB e 60 segundos) e exige a mesma chave por requisição. “Gastei R$ 18 com embalagens” salva 1800 centavos. Ambiguidade não grava. Áudio e transcrição permanecem em memória e não vão para logs. TTS roda após o commit; se falhar, a resposta textual mantém o ID do recibo e pede para não repetir o lançamento.
+```powershell
+curl.exe -X POST http://127.0.0.1:8080/api/despesas `
+  -H 'Content-Type: application/json' `
+  -H 'Idempotency-Key: 12ed5a54-2b1b-4cce-b9f4-5d3f955b72b3' `
+  -d '{"descricao":"caixas de papel","categoria":"EMBALAGENS","valorCentavos":1800}'
+curl.exe 'http://127.0.0.1:8080/api/despesas?categoria=EMBALAGENS'
+curl.exe --get --data-urlencode 'titulo=Dom Casmurro' http://127.0.0.1:8080/api/catalogo
+```
 
-O perfil `test` usa adaptadores falsos e H2; os testes cobrem REST, multipart por MockMvc e HTTP de loopback, replay concorrente e falha de síntese após commit. H2 não valida MySQL. A inspiração é o problema da [issue #13 do Sebo Digital](https://github.com/Micel357/Sebo-Digital/issues/13) e o desafio [Spring Boot/Spring AI da DIO](https://web.dio.me/lab/desenvolvendo-sua-api-inteligente-com-reconhecimento-de-fala-e-spring-boot-1/learning/68a98b5a-435c-492c-8da2-ee9ef88e1538).
+Categorias: `EMBALAGENS`, `TRANSPORTE`, `LIMPEZA`, `ALUGUEL`, `ENERGIA`, `AGUA`, `INTERNET`, `MANUTENCAO`, `MATERIAL_ESCRITORIO` e `OUTROS`.
+
+Envie um áudio WAV mono ou estéreo de até 10 MiB e 60 segundos. O transcript de exemplo “Gastei R$ 18 com embalagens” é interpretado como `1800` centavos. Frases sem descrição, categoria ou um único valor inequívoco não gravam. Áudio e transcrição ficam apenas em memória durante a requisição e não são registrados em log. A resposta inclui o recibo persistido e áudio MP3 em Base64; se a síntese falhar depois do commit, retorna texto com o mesmo identificador e orienta a não repetir o lançamento.
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8080/api/voz `
+  -H 'Idempotency-Key: 3f95a203-2b21-4ca3-9c11-159f7d08e1f0' `
+  -F 'audio=@C:\caminho\pedido.wav;type=audio/wav'
+```
+
+Para consultar por voz, use uma frase explícita como “Quais exemplares de Dom Casmurro?”. A ferramenta recebe um título autorizado pelo parser do servidor e retorna somente `id`, `titulo`, `autor` e `estado`. O perfil local mantém dois exemplares fictícios de `Dom Casmurro` (estados `Bom` e `Regular`) cadastrados por um funcionário fictício no `LivroService` do artefato Maven. A consulta não informa preço, reserva, disponibilidade comercial, cliente ou pagamento.
+
+## Arquitetura e validação
+
+`DespesaUseCases` concentra validação, idempotência e consultas; `TransacaoRegistroDespesa` grava o recibo e a chave única na mesma transação. `VoiceOrchestrator` limita e valida WAV, transcreve, rejeita ambiguidade antes da ferramenta restrita de registro, e só compõe a confirmação a partir do recibo retornado após o commit. TTS roda depois da gravação. O perfil `test` injeta adaptadores falsos e usa H2; os testes exercitam REST, multipart em MockMvc e por HTTP de loopback, replay concorrente e falha de TTS após commit. H2 não valida MySQL, e nenhuma conexão MySQL real foi feita. O catálogo chama `LivroService.buscarTodosPorTitulo` do artefato `com.sebo:sebo-digital-testes:1.1.0`; as classes do núcleo não foram copiadas.
+
+Este recorte foi inspirado no problema descrito na issue [#13 do Sebo Digital](https://github.com/Micel357/Sebo-Digital/issues/13) e no desafio [Desenvolvendo sua API Inteligente com reconhecimento de fala e Spring Boot — DIO](https://web.dio.me/lab/desenvolvendo-sua-api-inteligente-com-reconhecimento-de-fala-e-spring-boot-1/learning/68a98b5a-435c-492c-8da2-ee9ef88e1538). O roteiro de Spring AI também consulta o material [05-spring-ai da DIO](https://github.com/digitalinnovationone/dio-spring-boot-learning-track/tree/main/05-spring-ai). O núcleo Java 11/Maven é consumido como artefato local, sem alterar o projeto principal ou publicar pacote.

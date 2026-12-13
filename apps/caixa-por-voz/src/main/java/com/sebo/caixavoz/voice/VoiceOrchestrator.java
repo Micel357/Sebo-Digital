@@ -4,7 +4,12 @@ import com.sebo.caixavoz.despesa.DespesaRecibo;
 import com.sebo.caixavoz.despesa.DespesaUseCases;
 import com.sebo.caixavoz.despesa.IdempotencyConflictException;
 import com.sebo.caixavoz.despesa.IdempotencyKeys;
+import com.sebo.caixavoz.catalogo.CatalogoConsultaTool;
+import com.sebo.caixavoz.catalogo.CatalogoLivros;
+import com.sebo.caixavoz.catalogo.CatalogoVoiceParser;
+import com.sebo.caixavoz.catalogo.LivroResumo;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,11 +22,14 @@ public class VoiceOrchestrator {
     private final TimedVoiceCalls timedCalls;
     private final ExpenseVoiceParser expenseParser;
     private final DespesaUseCases expenseUseCases;
+    private final CatalogoLivros catalogo;
+    private final CatalogoVoiceParser catalogoParser;
     private final int maxResponseAudioBytes;
 
     public VoiceOrchestrator(AudioTranscriber transcriber, VoiceAssistant assistant,
             AudioSynthesizer synthesizer, AudioUploadPolicy audioPolicy, TimedVoiceCalls timedCalls,
             ExpenseVoiceParser expenseParser, DespesaUseCases expenseUseCases,
+            CatalogoLivros catalogo, CatalogoVoiceParser catalogoParser,
             @Value("${caixa.voice.max-response-audio-bytes:5242880}") int maxResponseAudioBytes) {
         this.transcriber = transcriber;
         this.assistant = assistant;
@@ -30,6 +38,8 @@ public class VoiceOrchestrator {
         this.timedCalls = timedCalls;
         this.expenseParser = expenseParser;
         this.expenseUseCases = expenseUseCases;
+        this.catalogo = catalogo;
+        this.catalogoParser = catalogoParser;
         this.maxResponseAudioBytes = maxResponseAudioBytes;
     }
 
@@ -42,6 +52,11 @@ public class VoiceOrchestrator {
         if (transcription == null || transcription.isBlank() || transcription.length() > 2000) {
             return withSpeech("NEEDS_CLARIFICATION",
                     "Não consegui identificar uma solicitação. Nenhuma despesa foi registrada.", null);
+        }
+
+        Optional<String> requestedTitle = catalogoParser.titulo(transcription);
+        if (requestedTitle.isPresent()) {
+            return consultCatalog(requestedTitle.get(), transcription);
         }
 
         AnaliseDespesaVoz analysis = expenseParser.analisar(transcription);
@@ -77,6 +92,30 @@ public class VoiceOrchestrator {
         String text = "Despesa registrada: " + receipt.categoria().name() + ", "
                 + receipt.valorCentavos() + " centavos. Identificador: " + receipt.id() + ".";
         return withSpeech("REGISTERED", text, receipt);
+    }
+
+    private VoiceResponse consultCatalog(String title, String transcription) {
+        CatalogoConsultaTool tool = new CatalogoConsultaTool(catalogo, title);
+        try {
+            timedCalls.executar(VoiceStageException.Stage.ASSISTANT,
+                    () -> assistant.responder(transcription, List.of(tool)));
+        } catch (VoiceStageException e) {
+            if (tool.resultado() == null) {
+                throw e;
+            }
+        }
+        List<LivroResumo> books = tool.resultado();
+        if (books == null) {
+            return withSpeech("NOT_QUERIED",
+                    "Não confirmei a consulta ao catálogo e não vou inventar uma resposta.", null);
+        }
+        String text = books.isEmpty()
+                ? "Não encontrei exemplares para o título " + title + "."
+                : "Encontrei " + books.size() + " exemplar(es): " + books.stream()
+                        .map(book -> "ID " + book.id() + ", " + book.titulo() + ", " + book.autor()
+                                + ", estado " + book.estado())
+                        .collect(java.util.stream.Collectors.joining("; ")) + ".";
+        return withSpeech("CATALOG_RESULT", text, null);
     }
 
     private VoiceResponse withSpeech(String status, String text, DespesaRecibo receipt) {

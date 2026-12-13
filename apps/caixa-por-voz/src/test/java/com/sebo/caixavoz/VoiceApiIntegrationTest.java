@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.sebo.caixavoz.persistence.DespesaJpaRepository;
+import com.sebo.caixavoz.catalogo.CatalogoConsultaTool;
 import com.sebo.caixavoz.voice.AudioSynthesizer;
 import com.sebo.caixavoz.voice.AudioTranscriber;
 import com.sebo.caixavoz.voice.RegisterExpenseTool;
@@ -265,6 +266,30 @@ class VoiceApiIntegrationTest {
         assertEquals(0, repository.count());
     }
 
+    @Test
+    void catalogoRestEVoiceToolRetornamOsDoisExemplaresSemCamposExtras() throws Exception {
+        MvcResult lookup = mvc.perform(get("/api/catalogo").param("titulo", "Dom Casmurro"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode books = objectMapper.readTree(lookup.getResponse().getContentAsString());
+        assertEquals(2, books.size());
+        assertEquals(4, books.get(0).size());
+        assertEquals("Dom Casmurro", books.get(0).get("titulo").asText());
+        assertTrue(books.get(0).has("id"));
+        assertTrue(books.get(0).has("autor"));
+        assertTrue(books.get(0).has("estado"));
+
+        fakes.transcription = "Quais exemplares de Dom Casmurro?";
+        JsonNode voice = objectMapper.readTree(postVoice(UUID.randomUUID().toString(), wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("CATALOG_RESULT", voice.get("status").asText());
+        assertEquals(1, fakes.catalogToolCalls.get());
+        assertTrue(voice.get("texto").asText().contains("ID 1"));
+        assertTrue(voice.get("texto").asText().contains("ID 2"));
+        assertFalse(voice.get("texto").asText().toLowerCase().contains("preço"));
+        assertEquals(0, repository.count());
+    }
+
     private MvcResult postExpense(String key, String category, long cents, int... expectedStatuses)
             throws Exception {
         MvcResult result = mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
@@ -334,6 +359,7 @@ class VoiceApiIntegrationTest {
         final AtomicBoolean synthesisFailure = new AtomicBoolean();
         final AtomicInteger transcriptionCalls = new AtomicInteger();
         final AtomicInteger toolCalls = new AtomicInteger();
+        final AtomicInteger catalogToolCalls = new AtomicInteger();
 
         @Override
         public String transcrever(byte[] audioWav) {
@@ -354,6 +380,10 @@ class VoiceApiIntegrationTest {
                 toolCalls.incrementAndGet();
                 return expenseTool.registrarDespesaValidada().id().toString();
             }
+            if (tool instanceof CatalogoConsultaTool catalogTool) {
+                catalogToolCalls.incrementAndGet();
+                return Integer.toString(catalogTool.consultarExemplares().size());
+            }
             throw new IllegalStateException("Ferramenta não permitida");
         }
 
@@ -371,6 +401,7 @@ class VoiceApiIntegrationTest {
             synthesisFailure.set(false);
             transcriptionCalls.set(0);
             toolCalls.set(0);
+            catalogToolCalls.set(0);
         }
     }
 }

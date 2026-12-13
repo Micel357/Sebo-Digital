@@ -14,7 +14,19 @@ java {
     }
 }
 
+def seboMavenRepository = providers.gradleProperty('seboMavenRepository')
+        .orElse("${System.getProperty('user.home')}/.m2/repository")
+
 repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'localSeboArtifacts'
+                url = uri(seboMavenRepository.get())
+            }
+        }
+        filter { includeGroup('com.sebo') }
+    }
     mavenCentral()
 }
 
@@ -24,6 +36,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation('com.sebo:sebo-digital-testes:1.1.0') { transitive = false }
 
     runtimeOnly 'com.mysql:mysql-connector-j'
 
