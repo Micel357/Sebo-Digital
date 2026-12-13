@@ -67,6 +67,11 @@ public class VoiceOrchestrator {
                     "Não reconheci uma despesa com valor e categoria claros. Nenhuma despesa foi registrada.", null);
         }
 
+        Optional<DespesaRecibo> existingReceipt = expenseUseCases.buscarRepeticao(trustedKey, analysis.comando());
+        if (existingReceipt.isPresent()) {
+            return registered(existingReceipt.get());
+        }
+
         RegisterExpenseTool tool = new RegisterExpenseTool(trustedKey, analysis.comando());
         try {
             timedCalls.executar(VoiceStageException.Stage.ASSISTANT,
@@ -83,6 +88,10 @@ public class VoiceOrchestrator {
         }
         RegisterExpenseTool.Proposta confirmed = proposal.get();
         DespesaRecibo receipt = expenseUseCases.registrar(confirmed.idempotencyKey(), confirmed.command()).recibo();
+        return registered(receipt);
+    }
+
+    private VoiceResponse registered(DespesaRecibo receipt) {
         String text = "Despesa registrada: " + receipt.categoria().name() + ", "
                 + receipt.valorCentavos() + " centavos. Identificador: " + receipt.id() + ".";
         return withSpeech("REGISTERED", text, receipt);

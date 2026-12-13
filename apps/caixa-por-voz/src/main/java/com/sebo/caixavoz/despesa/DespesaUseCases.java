@@ -3,6 +3,7 @@ package com.sebo.caixavoz.despesa;
 import com.sebo.caixavoz.persistence.DespesaEntity;
 import com.sebo.caixavoz.persistence.DespesaJpaRepository;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,6 +31,13 @@ public class DespesaUseCases {
         } catch (DataIntegrityViolationException duplicateRace) {
             return transaction.buscarRepeticao(key, fingerprint).orElseThrow(() -> duplicateRace);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<DespesaRecibo> buscarRepeticao(String idempotencyKey, DespesaComando command) {
+        UUID key = IdempotencyKeys.parse(idempotencyKey);
+        String requestFingerprint = fingerprint(command);
+        return transaction.buscarRepeticao(key, requestFingerprint).map(ResultadoRegistroDespesa::recibo);
     }
 
     @Transactional(readOnly = true)

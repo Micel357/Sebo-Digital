@@ -8,9 +8,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 
-/** Acervo fictício isolado nos perfis locais e de teste. */
+/** Acervo fictício local, separado dos seletores de IA em todos os perfis. */
 @Configuration
-@Profile("demo | test")
+@Profile("demo | test | real")
 public class CatalogoDemoConfiguration {
     @Bean
     LivroService livroServiceDemo() throws Exception {

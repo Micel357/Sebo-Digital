@@ -95,7 +95,8 @@ public class ExpenseVoiceParser {
         }
         String residual = original.substring(0, amountMatcher.start()) + " " + original.substring(amountMatcher.end());
         residual = residual.replaceFirst("(?iu)^\\s*(?:eu\\s+)?(?:gastei|paguei|despesa|anotei|registrei)\\b\\s*", "");
-        residual = residual.replaceFirst("(?iu)^\\s*(?:uma\\s+)?(?:despesa\\s*)?(?:com|em|para|de|na|no)?\\s*", "");
+        residual = residual.replaceFirst(
+                "(?iu)^\\s*(?:uma\\s+)?(?:despesa\\b\\s*)?(?:(?:com|em|para|de|na|no)\\b\\s+)?", "");
         return residual.trim().replaceAll("^[,;:.\\s]+|[,;:.\\s]+$", "");
     }
 

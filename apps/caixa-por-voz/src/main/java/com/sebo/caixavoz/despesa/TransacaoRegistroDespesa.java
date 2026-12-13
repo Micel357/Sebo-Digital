@@ -3,6 +3,7 @@ package com.sebo.caixavoz.despesa;
 import com.sebo.caixavoz.persistence.DespesaEntity;
 import com.sebo.caixavoz.persistence.DespesaJpaRepository;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -31,7 +32,7 @@ public class TransacaoRegistroDespesa {
                 command.descricao(),
                 command.categoria(),
                 command.valorCentavos(),
-                Instant.now());
+                Instant.now().truncatedTo(ChronoUnit.MICROS));
         DespesaEntity salvo = repository.saveAndFlush(entity);
         return new ResultadoRegistroDespesa(recibo(salvo), false);
     }

@@ -125,6 +125,8 @@ class VoiceApiIntegrationTest {
         JsonNode replayJson = objectMapper.readTree(replay.getResponse().getContentAsString());
         assertEquals(firstJson.get("id").asText(), replayJson.get("id").asText());
         assertTrue(replayJson.get("reaproveitada").asBoolean());
+        assertEquals(firstJson.get("registradaEm").asText(), replayJson.get("registradaEm").asText());
+        assertEquals(0, repository.findByRequestKey(key).orElseThrow().getCreatedAt().getNano() % 1000);
 
         mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(expenseJson("Embalagens", 1900)))
@@ -166,6 +168,29 @@ class VoiceApiIntegrationTest {
     }
 
     @Test
+    void repeticaoDeVozRecuperaReciboSemNovaChamadaAoChatEConflitaSeDadosMudarem() throws Exception {
+        String key = UUID.randomUUID().toString();
+        JsonNode first = objectMapper.readTree(postVoice(key, wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("REGISTERED", first.get("status").asText());
+        assertEquals(1, fakes.assistantCalls.get());
+
+        fakes.skipExpenseToolProposal.set(true);
+        JsonNode replay = objectMapper.readTree(postVoice(key, wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("REGISTERED", replay.get("status").asText());
+        assertEquals(first.get("despesaId").asText(), replay.get("despesaId").asText());
+        assertEquals(1, fakes.assistantCalls.get());
+        assertEquals(1, fakes.toolCalls.get());
+
+        fakes.transcription = "Gastei R$ 19 com embalagens";
+        MvcResult conflict = postVoice(key, wav(), "audio/wav");
+        assertEquals(409, conflict.getResponse().getStatus());
+        assertEquals(1, fakes.assistantCalls.get());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
     void repeticaoDaToolNaMesmaChamadaGeraUmaGravacao() throws Exception {
         fakes.repeatToolProposal.set(true);
 
@@ -181,9 +206,14 @@ class VoiceApiIntegrationTest {
         String key = UUID.randomUUID().toString();
         fakes.ignoreAssistantInterruption.set(true);
 
-        MvcResult timeout = postVoice(key, wav(), "audio/wav");
-        assertEquals(502, timeout.getResponse().getStatus());
-        assertTrue(timeout.getResponse().getContentAsString().contains("ASSISTANT_FAILED"));
+        MvcResult timeout;
+        try {
+            timeout = postVoice(key, wav(), "audio/wav");
+            assertEquals(502, timeout.getResponse().getStatus());
+            assertTrue(timeout.getResponse().getContentAsString().contains("ASSISTANT_FAILED"));
+        } finally {
+            fakes.releaseLateToolCallback.countDown();
+        }
         assertTrue(fakes.lateToolCallbackFinished.await(2, TimeUnit.SECONDS));
         assertTrue(fakes.lateToolResponse.contains("PROPOSTA_EXPIRADA"));
         assertEquals(0, repository.count());
@@ -539,10 +569,13 @@ class VoiceApiIntegrationTest {
         final AtomicBoolean synthesisFailure = new AtomicBoolean();
         final AtomicBoolean ignoreAssistantInterruption = new AtomicBoolean();
         final AtomicBoolean repeatToolProposal = new AtomicBoolean();
+        final AtomicBoolean skipExpenseToolProposal = new AtomicBoolean();
         final AtomicInteger transcriptionCalls = new AtomicInteger();
         final AtomicInteger toolCalls = new AtomicInteger();
+        final AtomicInteger assistantCalls = new AtomicInteger();
         final AtomicInteger catalogToolCalls = new AtomicInteger();
         volatile CountDownLatch lateToolCallbackFinished = new CountDownLatch(1);
+        volatile CountDownLatch releaseLateToolCallback = new CountDownLatch(1);
         volatile String lateToolResponse;
 
         @Override
@@ -556,20 +589,27 @@ class VoiceApiIntegrationTest {
 
         @Override
         public String responder(String transcricao, List<Object> ferramentasPermitidas) {
+            assistantCalls.incrementAndGet();
             if (ferramentasPermitidas.size() != 1) {
                 throw new IllegalStateException("Somente a ferramenta de despesa validada é permitida");
             }
             Object tool = ferramentasPermitidas.get(0);
             if (tool instanceof RegisterExpenseTool expenseTool) {
+                if (skipExpenseToolProposal.get()) {
+                    return "Resposta sem proposta de registro.";
+                }
                 toolCalls.incrementAndGet();
                 if (ignoreAssistantInterruption.get()) {
                     try {
                         new CountDownLatch(1).await();
                     } catch (InterruptedException ignored) {
                         try {
-                            Thread.sleep(150);
-                        } catch (InterruptedException alsoIgnored) {
+                            releaseLateToolCallback.await();
+                        } catch (InterruptedException interruptedAgain) {
                             Thread.currentThread().interrupt();
+                            lateToolResponse = "callback interrompido antes de tentar o registro";
+                            lateToolCallbackFinished.countDown();
+                            return lateToolResponse;
                         }
                         lateToolResponse = expenseTool.solicitarRegistroDespesa();
                         lateToolCallbackFinished.countDown();
@@ -604,10 +644,13 @@ class VoiceApiIntegrationTest {
             synthesisFailure.set(false);
             ignoreAssistantInterruption.set(false);
             repeatToolProposal.set(false);
+            skipExpenseToolProposal.set(false);
             transcriptionCalls.set(0);
             toolCalls.set(0);
+            assistantCalls.set(0);
             catalogToolCalls.set(0);
             lateToolCallbackFinished = new CountDownLatch(1);
+            releaseLateToolCallback = new CountDownLatch(1);
             lateToolResponse = null;
         }
     }
