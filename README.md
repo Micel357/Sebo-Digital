@@ -32,6 +32,8 @@ A [issue #13](https://github.com/Micel357/Sebo-Digital/issues/13) registra que `
 
 ## SQL Server
 
+Antes de usar a validação de CPF da issue #12 com dados legados, consulte os CPFs de `dbo.Clientes` em ambiente autorizado e passe cada valor por `ValidadorCPF.validarCPF`. Separe os inválidos para revisão manual; não os corrija removendo caracteres nem apague registros automaticamente. O contrato aceita somente 11 dígitos ASCII ou `000.000.000-00` com dígitos verificadores válidos. As buscas rejeitam entradas malformadas, e `toString` dos modelos omite o CPF integral.
+
 A integração usa JDBC e as variáveis de ambiente `SEBO_DB_URL`, `SEBO_DB_USER` e `SEBO_DB_PASSWORD`. O arquivo `.env.example` mostra valores locais de exemplo; Java e Maven não carregam arquivos `.env` automaticamente. Configure as variáveis no terminal ou na configuração de execução do IntelliJ.
 
 1. Conecte ao SQL Server com uma conta que possa criar bancos e execute `database/sqlserver/000_create_database.sql`.

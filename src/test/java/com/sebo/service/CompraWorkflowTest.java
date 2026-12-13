@@ -57,6 +57,6 @@ class CompraWorkflowTest {
                 "Dinheiro", LocalDateTime.now(), "PENDENTE"));
 
         assertEquals(1, compraService.buscarCompraPorCPF("529.982.247-25").size());
-        assertTrue(compraService.buscarCompraPorCPF("12345678901").isEmpty());
+        assertTrue(compraService.buscarCompraPorCPF("12345678909").isEmpty());
     }
 }

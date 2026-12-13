@@ -17,12 +17,12 @@ public class FuncionarioServiceTest {
     // Cenário 10: Cadastro de novo funcionário com sucesso
     @Test
     public void testCenario10_CadastroFuncionarioComSucesso() throws Exception {
-        Funcionario funcionario = new Funcionario("Neymar Junior", "12345988901", "Atendente");
+        Funcionario funcionario = new Funcionario("Neymar Junior", "12345988924", "Atendente");
         
         boolean resultado = funcionarioService.adicionarFuncionario(funcionario);
         
         assertTrue("Funcionário deve ser cadastrado com sucesso", resultado);
-        Funcionario encontrado = funcionarioService.buscarPorCPF("12345988901");
+        Funcionario encontrado = funcionarioService.buscarPorCPF("12345988924");
         assertNotNull("Funcionário deve ser encontrado", encontrado);
         assertEquals("Nome deve ser Neymar Junior", "Neymar Junior", encontrado.getNome());
     }
@@ -30,8 +30,8 @@ public class FuncionarioServiceTest {
     // Cenário 11: Tentativa de cadastro com CPF duplicado
     @Test
     public void testCenario11_CadastroComCPFDuplicado() throws Exception {
-        Funcionario func1 = new Funcionario("Neymar Junior", "12345988901", "Atendente");
-        Funcionario func2 = new Funcionario("Outro Funcionário", "12345988901", "Gerente");
+        Funcionario func1 = new Funcionario("Neymar Junior", "12345988924", "Atendente");
+        Funcionario func2 = new Funcionario("Outro Funcionário", "12345988924", "Gerente");
         
         funcionarioService.adicionarFuncionario(func1);
         
@@ -46,7 +46,7 @@ public class FuncionarioServiceTest {
     // Cenário 12: Campos obrigatórios faltando
     @Test
     public void testCenario12_CamposObrigatoriosFaltando() throws Exception {
-        Funcionario func1 = new Funcionario(null, "12345988901", "Atendente");
+        Funcionario func1 = new Funcionario(null, "12345988924", "Atendente");
         
         try {
             funcionarioService.adicionarFuncionario(func1);
@@ -65,7 +65,7 @@ public class FuncionarioServiceTest {
                       e.getMessage().contains("obrigatório"));
         }
 
-        Funcionario func3 = new Funcionario("João Silva", "12345988901", null);
+        Funcionario func3 = new Funcionario("João Silva", "12345988924", null);
         try {
             funcionarioService.adicionarFuncionario(func3);
             fail("Deve lançar exceção para função faltando");

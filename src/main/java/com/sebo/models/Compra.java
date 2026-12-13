@@ -98,7 +98,7 @@ public class Compra {
     @Override
     public String toString() {
         return "Compra{" +
-                "cpfCliente='" + cpfCliente + '\'' +
+                "cpfCliente='[REDACTED]'" +
                 ", tituloLivro='" + tituloLivro + '\'' +
                 ", quantidade=" + quantidade +
                 ", valorTotal=" + valorTotal +

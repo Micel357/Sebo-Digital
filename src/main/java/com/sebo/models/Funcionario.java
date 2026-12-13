@@ -42,7 +42,7 @@ public class Funcionario {
     public String toString() {
         return "Funcionario{" +
                 "nome='" + nome + '\'' +
-                ", cpf='" + cpf + '\'' +
+                ", cpf='[REDACTED]'" +
                 ", funcao='" + funcao + '\'' +
                 '}';
     }

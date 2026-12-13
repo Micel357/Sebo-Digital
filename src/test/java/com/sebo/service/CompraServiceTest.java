@@ -24,10 +24,10 @@ public class CompraServiceTest {
         compraService = new CompraService(clienteService, livroService);
 
         // Cadastra dados necessários
-        Cliente cliente = new Cliente("João Silva", "12345678901", "joao@email.com", "81999999999");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "joao@email.com", "81999999999");
         clienteService.cadastrarCliente(cliente);
 
-        Funcionario func = new Funcionario("Kaio Castro", "12345678902", "Estoquista");
+        Funcionario func = new Funcionario("Kaio Castro", "11144477735", "Estoquista");
         funcionarioService.adicionarFuncionario(func);
 
         Livro livro = new Livro("Dom Casmurro", 2010, "Machado de Assis", "Ótimo", 1);
@@ -37,7 +37,7 @@ public class CompraServiceTest {
     // Cenário 17: Registro de uma compra completa
     @Test
     public void testCenario17_RegistroCompraCompleta() throws Exception {
-        Compra compra = new Compra("12345678901", "Dom Casmurro", 1, 30.00, 
+        Compra compra = new Compra("12345678909", "Dom Casmurro", 1, 30.00,
                                    "Cartão de Crédito", LocalDateTime.now(), "PAGA");
         
         boolean resultado = compraService.adicionarCompra(compra);
@@ -50,7 +50,7 @@ public class CompraServiceTest {
     // Cenário 18: Compra para cliente inexistente
     @Test
     public void testCenario18_CompraClienteInexistente() throws Exception {
-        Compra compra = new Compra("99999999999", "Dom Casmurro", 1, 30.00, 
+        Compra compra = new Compra("00000000191", "Dom Casmurro", 1, 30.00,
                                    "Cartão de Crédito", LocalDateTime.now(), "PAGA");
         
         try {
@@ -65,14 +65,14 @@ public class CompraServiceTest {
     // Cenário 19: Consultar relatório completo da compra
     @Test
     public void testCenario19_ConsultarRelatorioCompra() throws Exception {
-        Compra compra = new Compra("12345678901", "Dom Casmurro", 1, 30.00, 
+        Compra compra = new Compra("12345678909", "Dom Casmurro", 1, 30.00,
                                    "Cartão de Crédito", LocalDateTime.now(), "PAGA");
         compraService.adicionarCompra(compra);
         
-        Compra relatorio = compraService.obterRelatorioCompra("12345678901", "Dom Casmurro");
+        Compra relatorio = compraService.obterRelatorioCompra("12345678909", "Dom Casmurro");
         
         assertNotNull("Relatório deve ser encontrado", relatorio);
-        assertEquals("Cliente deve ser João Silva (CPF)", "12345678901", relatorio.getCpfCliente());
+        assertEquals("Cliente deve ser João Silva (CPF)", "12345678909", relatorio.getCpfCliente());
         assertEquals("Livro deve ser Dom Casmurro", "Dom Casmurro", relatorio.getTituloLivro());
         assertEquals("Valor deve ser 30.00", 30.00, relatorio.getValorTotal(), 0.01);
         assertEquals("Forma de pagamento deve ser Cartão de Crédito", "Cartão de Crédito",

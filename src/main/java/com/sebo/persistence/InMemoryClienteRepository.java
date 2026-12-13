@@ -11,16 +11,19 @@ public class InMemoryClienteRepository implements ClienteRepository {
 
     @Override
     public boolean existePorCpf(String cpfNormalizado) {
+        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
         return clientes.containsKey(cpfNormalizado);
     }
 
     @Override
     public Cliente buscarPorCpf(String cpfNormalizado) {
+        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
         return clientes.get(cpfNormalizado);
     }
 
     @Override
     public void inserir(String cpfNormalizado, Cliente cliente) {
+        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
         if (clientes.containsKey(cpfNormalizado)) {
             throw new ClienteDuplicadoException("CPF já existe", null);
         }
@@ -29,6 +32,7 @@ public class InMemoryClienteRepository implements ClienteRepository {
 
     @Override
     public boolean atualizar(String cpfNormalizado, Cliente cliente) {
+        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
         if (!clientes.containsKey(cpfNormalizado)) {
             return false;
         }
@@ -38,6 +42,7 @@ public class InMemoryClienteRepository implements ClienteRepository {
 
     @Override
     public boolean remover(String cpfNormalizado) {
+        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
         return clientes.remove(cpfNormalizado) != null;
     }
 
