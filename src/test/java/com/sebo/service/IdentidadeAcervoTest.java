@@ -8,6 +8,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -136,5 +143,86 @@ class IdentidadeAcervoTest {
         assertThrows(Exception.class, () -> livros.adicionarLivro(null));
         assertThrows(Exception.class, () -> funcionarios.adicionarFuncionario(null));
         assertEquals(0, compras.getTotalCompras());
+    }
+
+    @Test
+    void exemplarVendidoNaoPodeSerPagoDeNovoMasRecusaNaoOConsome() throws Exception {
+        Livro primeiro = exemplar("Bom");
+        Livro segundo = exemplar("Regular");
+        livros.adicionarLivro(primeiro);
+        livros.adicionarLivro(segundo);
+        Compra tentativa = compra(primeiro);
+        Compra concorrente = compra(primeiro);
+        Compra outroExemplar = compra(segundo);
+        compras.adicionarCompra(tentativa);
+        compras.adicionarCompra(concorrente);
+        compras.adicionarCompra(outroExemplar);
+        assertFalse(compras.confirmarPagamento(tentativa, new PixSimulado(false)));
+        assertTrue(compras.confirmarPagamento(concorrente, new PixSimulado(true)));
+        AtomicInteger chamadas = new AtomicInteger();
+        EstrategiaPagamento estrategia = new EstrategiaPagamento() {
+            public String getFormaPagamento() { return "Pix"; }
+            public boolean confirmar(BigDecimal total) { chamadas.incrementAndGet(); return true; }
+        };
+        assertThrows(IllegalStateException.class, () -> compras.confirmarPagamento(tentativa, estrategia));
+        assertEquals(0, chamadas.get());
+        assertEquals("PENDENTE", compras.obterRelatorioCompra(tentativa.getIdentidadeRegistro()).getStatus());
+        assertTrue(compras.confirmarPagamento(outroExemplar, estrategia));
+        assertEquals(1, chamadas.get());
+        assertThrows(IllegalStateException.class, () -> compras.adicionarCompra(compra(primeiro)));
+        compras.limpar();
+        assertThrows(IllegalStateException.class, () -> compras.adicionarCompra(compra(primeiro)));
+    }
+
+    @Test
+    void falhaDaEstrategiaPermiteNovaTentativa() throws Exception {
+        Livro livro = exemplar("Bom");
+        livros.adicionarLivro(livro);
+        Compra compra = compra(livro);
+        compras.adicionarCompra(compra);
+        EstrategiaPagamento falha = new EstrategiaPagamento() {
+            public String getFormaPagamento() { return "Pix"; }
+            public boolean confirmar(BigDecimal total) { throw new IllegalStateException("simulação falhou"); }
+        };
+        assertThrows(IllegalStateException.class, () -> compras.confirmarPagamento(compra, falha));
+        assertEquals("PENDENTE", compras.obterRelatorioCompra(compra.getIdentidadeRegistro()).getStatus());
+        assertTrue(compras.confirmarPagamento(compra, new PixSimulado(true)));
+    }
+
+    @Test
+    void confirmacoesSimultaneasVendamUmaUnicaVez() throws Exception {
+        Livro livro = exemplar("Bom");
+        livros.adicionarLivro(livro);
+        Compra uma = compra(livro);
+        Compra outra = compra(livro);
+        compras.adicionarCompra(uma);
+        compras.adicionarCompra(outra);
+        AtomicInteger chamadas = new AtomicInteger();
+        EstrategiaPagamento estrategia = new EstrategiaPagamento() {
+            public String getFormaPagamento() { return "Pix"; }
+            public boolean confirmar(BigDecimal total) { chamadas.incrementAndGet(); return true; }
+        };
+        CountDownLatch inicio = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> a = executor.submit(() -> { inicio.await(); return tentarPagar(uma, estrategia); });
+            Future<Boolean> b = executor.submit(() -> { inicio.await(); return tentarPagar(outra, estrategia); });
+            inicio.countDown();
+            assertNotEquals(a.get(5, TimeUnit.SECONDS), b.get(5, TimeUnit.SECONDS));
+            assertEquals(1, chamadas.get());
+            long pagas = compras.buscarCompraPorCPF("52998224725").stream()
+                    .filter(compra -> "PAGA".equals(compra.getStatus())).count();
+            assertEquals(1, pagas);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private boolean tentarPagar(Compra compra, EstrategiaPagamento estrategia) {
+        try {
+            return compras.confirmarPagamento(compra, estrategia);
+        } catch (IllegalStateException vendido) {
+            return false;
+        }
     }
 }

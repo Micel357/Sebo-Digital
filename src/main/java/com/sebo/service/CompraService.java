@@ -6,14 +6,17 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class CompraService {
     private List<Compra> compras = new ArrayList<>();
     // Somente compras cadastradas ocupam o mapa; consultas devolvem cópias com o mesmo ID.
     private final Map<UUID, Compra> registros = new HashMap<>();
+    private final Set<Long> exemplaresVendidos = new HashSet<>();
     private ClienteService clienteService;
     private LivroService livroService;
 
@@ -22,7 +25,7 @@ public class CompraService {
         this.livroService = livroService;
     }
 
-    public boolean adicionarCompra(Compra compra) throws Exception {
+    public synchronized boolean adicionarCompra(Compra compra) throws Exception {
         if (compra == null) {
             throw new Exception("Compra não pode ser nula");
         }
@@ -43,6 +46,9 @@ public class CompraService {
                 : livroService.buscarPorTitulo(compra.getTituloLivro());
         if (exemplar == null) {
             throw new Exception("Livro não encontrado");
+        }
+        if (exemplaresVendidos.contains(exemplar.getId())) {
+            throw new IllegalStateException("Exemplar já vendido");
         }
         if (compra.getTituloLivro() != null && !compra.getTituloLivro().equals(exemplar.getTitulo())) {
             throw new IllegalArgumentException("Título não corresponde ao exemplar");
@@ -80,7 +86,7 @@ public class CompraService {
         return true;
     }
 
-    public boolean confirmarPagamento(Compra compra, EstrategiaPagamento estrategia) {
+    public synchronized boolean confirmarPagamento(Compra compra, EstrategiaPagamento estrategia) {
         Compra registro = compra == null ? null : registros.get(compra.getIdentidadeRegistro());
         if (registro == null) {
             throw new IllegalArgumentException("Compra não registrada");
@@ -91,13 +97,20 @@ public class CompraService {
         if (!"PENDENTE".equals(registro.getStatus())) {
             throw new IllegalStateException("Compra não está pendente");
         }
+        if (exemplaresVendidos.contains(registro.getIdLivro())) {
+            throw new IllegalStateException("Exemplar já vendido");
+        }
         if (!normalizarMeio(registro.getFormaPagamento())
                 .equalsIgnoreCase(normalizarMeio(estrategia.getFormaPagamento()))) {
             throw new IllegalArgumentException("Estratégia não corresponde à forma de pagamento");
         }
         boolean aprovado = estrategia.confirmar(BigDecimal.valueOf(registro.getValorTotal()));
         if (aprovado) {
+            if (exemplaresVendidos.contains(registro.getIdLivro())) {
+                throw new IllegalStateException("Exemplar já vendido");
+            }
             registro.setStatus("PAGA");
+            exemplaresVendidos.add(registro.getIdLivro());
         }
         return aprovado;
     }
@@ -106,7 +119,7 @@ public class CompraService {
         return meio == null ? "" : meio.trim();
     }
 
-    public List<Compra> buscarCompraPorCPF(String cpf) throws Exception {
+    public synchronized List<Compra> buscarCompraPorCPF(String cpf) throws Exception {
         if (cpf == null || cpf.isEmpty()) {
             throw new Exception("CPF não pode ser vazio");
         }
@@ -123,7 +136,7 @@ public class CompraService {
         return resultado;
     }
 
-    public Compra obterRelatorioCompra(String cpf, String tituloLivro) throws Exception {
+    public synchronized Compra obterRelatorioCompra(String cpf, String tituloLivro) throws Exception {
         if (cpf == null || cpf.isEmpty()) {
             throw new Exception("CPF não pode ser vazio");
         }
@@ -142,16 +155,16 @@ public class CompraService {
         return encontrado == null ? null : encontrado.copia();
     }
 
-    public Compra obterRelatorioCompra(UUID idCompra) {
+    public synchronized Compra obterRelatorioCompra(UUID idCompra) {
         Compra registro = registros.get(idCompra);
         return registro == null ? null : registro.copia();
     }
 
-    public int getTotalCompras() {
+    public synchronized int getTotalCompras() {
         return compras.size();
     }
 
-    public void limpar() {
+    public synchronized void limpar() {
         compras.clear();
         registros.clear();
     }

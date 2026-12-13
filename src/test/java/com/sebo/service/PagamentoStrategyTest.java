@@ -16,12 +16,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class PagamentoStrategyTest {
     private CompraService servico;
+    private LivroService livros;
 
     @BeforeEach
     void preparar() throws Exception {
         ClienteService clientes = new ClienteService();
         FuncionarioService funcionarios = new FuncionarioService();
-        LivroService livros = new LivroService(funcionarios);
+        livros = new LivroService(funcionarios);
         clientes.cadastrarCliente(new Cliente("Ana Souza", "52998224725", "ana@example.com", null));
         funcionarios.adicionarFuncionario(new Funcionario("Caio Lima", "11144477735", "Atendente"));
         livros.adicionarLivro(new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Bom", 1));
@@ -30,6 +31,14 @@ class PagamentoStrategyTest {
 
     private Compra compra(String meio) {
         return new Compra("52998224725", "O Cortiço", 1, 25.00, meio, LocalDateTime.now(), "PAGA");
+    }
+
+    private Compra compraDeOutroExemplar(String meio) throws Exception {
+        Livro outro = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Regular", 1);
+        livros.adicionarLivro(outro);
+        Compra compra = compra(meio);
+        compra.setIdLivro(outro.getId());
+        return compra;
     }
 
     @Test
@@ -163,7 +172,7 @@ class PagamentoStrategyTest {
                 () -> servico.confirmarPagamento(compra, new DinheiroSimulado(new BigDecimal("25"))));
         assertTrue(servico.confirmarPagamento(compra, new PixSimulado(true)));
 
-        Compra outra = compra("pIX");
+        Compra outra = compraDeOutroExemplar("pIX");
         servico.adicionarCompra(outra);
         assertTrue(servico.confirmarPagamento(outra, new PixSimulado(true)));
     }
@@ -204,7 +213,7 @@ class PagamentoStrategyTest {
         assertEquals(0.30, servico.buscarCompraPorCPF("52998224725").get(0).getValorTotal());
         assertTrue(servico.confirmarPagamento(compra, new DinheiroSimulado(new BigDecimal("0.30"))));
 
-        Compra menorQueCentavo = compra("Dinheiro");
+        Compra menorQueCentavo = compraDeOutroExemplar("Dinheiro");
         menorQueCentavo.setValorTotal(0.001);
         assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(menorQueCentavo));
     }
