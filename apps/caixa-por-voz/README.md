@@ -5,7 +5,7 @@ Módulo acadêmico autocontido para registrar despesas operacionais fictícias d
 ## Requisitos e execução local
 
 - JDK 25 instalado e selecionado em `JAVA_HOME` (o wrapper baixa Gradle 9.4.1 com SHA-256 fixado).
-- MySQL 8.0 em loopback para executar a aplicação; os testes usam H2 em memória e não dependem de MySQL, Docker ou chave de IA.
+- MySQL 8.0+ em loopback para executar a aplicação (validação real feita com MySQL Community Server 8.4.13); os testes usam H2 em memória e não dependem de MySQL, Docker ou chave de IA.
 
 Em checkout limpo, instale o artefato Java 11 do núcleo apenas no repositório Maven local. Execute dentro desta pasta com JDK 11 e Maven 3.9.11 disponíveis:
 
@@ -38,7 +38,7 @@ $env:OPENAI_API_KEY = 'sua-chave-fornecida-localmente'
 .\gradlew.bat bootRun --args='--spring.profiles.active=real'
 ```
 
-O perfil `real` chama os modelos configurados de transcrição, chat e síntese. Nenhuma chamada paga foi feita para validar este módulo. Sem chave, a rota de voz responde com falha de transcrição no perfil `demo`; a API REST de despesas continua disponível.
+O perfil `real` chama os modelos configurados de transcrição, chat e síntese. Nenhuma chamada paga foi feita para validar este módulo. O perfil `demo` desativa a autoconfiguração dos modelos externos e usa adaptadores que reportam explicitamente indisponibilidade; a rota de voz retorna `TRANSCRIPTION_FAILED` sem gravar despesa, enquanto a API REST continua disponível. O perfil `demo` não precisa de `OPENAI_API_KEY`.
 
 Para executar a suíte sem MySQL ou credenciais:
 
@@ -77,6 +77,12 @@ Para consultar por voz, use uma frase explícita como “Quais exemplares de Dom
 
 ## Arquitetura e validação
 
-`DespesaUseCases` concentra validação, idempotência e consultas; `TransacaoRegistroDespesa` grava o recibo e a chave única na mesma transação. `VoiceOrchestrator` limita e valida WAV, transcreve, rejeita ambiguidade antes da ferramenta restrita de registro, e só compõe a confirmação a partir do recibo retornado após o commit. TTS roda depois da gravação. O perfil `test` injeta adaptadores falsos e usa H2; os testes exercitam REST, multipart em MockMvc e por HTTP de loopback, replay concorrente e falha de TTS após commit. H2 não valida MySQL, e nenhuma conexão MySQL real foi feita. O catálogo chama `LivroService.buscarTodosPorTitulo` do artefato `com.sebo:sebo-digital-testes:1.1.0`; as classes do núcleo não foram copiadas.
+`DespesaUseCases` concentra validação, idempotência e consultas; `TransacaoRegistroDespesa` grava o recibo e a chave única na mesma transação. `VoiceOrchestrator` limita e valida WAV, transcreve, rejeita ambiguidade antes da ferramenta restrita de registro, e só compõe a confirmação a partir do recibo retornado após o commit. TTS roda depois da gravação. O perfil `test` injeta adaptadores falsos e usa H2; os testes exercitam REST, multipart em MockMvc e por HTTP de loopback, replay concorrente e falha de TTS após commit. H2 não substitui validação do banco de demonstração.
+
+Validação adicional em 13/12/2026: executei o JAR standalone no perfil `demo` contra MySQL Community Server 8.4.13, em instância portátil descartável, vinculada somente a `127.0.0.1:3317`, com o schema versionado. Via HTTP, o POST de R$ 18 retornou `201`; a repetição da mesma chave retornou `200` com o mesmo recibo; reutilizar a chave com outros dados retornou `409`; GET por categoria retornou o único registro de 1800 centavos; e o catálogo retornou dois exemplares fictícios distintos de Dom Casmurro. Um WAV PCM válido enviado por multipart retornou `502 TRANSCRIPTION_FAILED`, resultado esperado dos adapters demo sem IA: não houve chamada externa nem gravação. Após reiniciar o JAR, o mesmo ID e valor continuaram disponíveis no GET; consulta SQL confirmou uma linha. A instância MySQL e seu datadir descartável foram encerrados e removidos.
+
+A suíte Gradle foi executada com JDK 25 e Gradle 9.4.1 (`clean build`, modo offline, com o artefato do núcleo no repositório Maven local): `BUILD SUCCESSFUL`, 16 testes, zero falhas, zero erros e zero ignorados.
+
+Para repetir essa validação, use MySQL local novo e descartável, aplique `src/main/resources/db/schema-mysql.sql` conforme os comandos desta seção, crie um usuário local com `SELECT` e `INSERT` sobre `caixa_sebo_demo`, configure `CAIXA_DB_USER` e `CAIXA_DB_PASSWORD`, então execute `.\gradlew.bat clean build` e inicie o artefato com `java -jar build/libs/caixa-por-voz-0.1.0-SNAPSHOT.jar --spring.profiles.active=demo --server.address=127.0.0.1 --spring.datasource.url=jdbc:mysql://127.0.0.1:3317/caixa_sebo_demo`. Use os exemplos HTTP acima para POST/GET e um WAV PCM permitido para conferir a resposta explícita de transcrição indisponível. O teste automatizado com adapters falsos cobre a rota de voz bem-sucedida, mas transcrição/chat/TTS reais e o perfil `real` não foram validados. O catálogo chama `LivroService.buscarTodosPorTitulo` do artefato `com.sebo:sebo-digital-testes:1.1.0`; as classes do núcleo não foram copiadas.
 
 Este recorte foi inspirado no problema descrito na issue [#13 do Sebo Digital](https://github.com/Micel357/Sebo-Digital/issues/13) e no desafio [Desenvolvendo sua API Inteligente com reconhecimento de fala e Spring Boot — DIO](https://web.dio.me/lab/desenvolvendo-sua-api-inteligente-com-reconhecimento-de-fala-e-spring-boot-1/learning/68a98b5a-435c-492c-8da2-ee9ef88e1538). O roteiro de Spring AI também consulta o material [05-spring-ai da DIO](https://github.com/digitalinnovationone/dio-spring-boot-learning-track/tree/main/05-spring-ai). O núcleo Java 11/Maven é consumido como artefato local, sem alterar o projeto principal ou publicar pacote.
