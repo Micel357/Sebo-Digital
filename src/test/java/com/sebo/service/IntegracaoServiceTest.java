@@ -41,7 +41,7 @@ class IntegracaoServiceTest {
 
         Compra historico = compraService.obterRelatorioCompra("529.982.247-25", "Dom Casmurro");
         assertNotNull(historico);
-        assertEquals("PAGA", historico.getStatus());
+        assertEquals("PENDENTE", historico.getStatus());
         assertEquals(1, compraService.buscarCompraPorCPF("52998224725").size());
     }
 

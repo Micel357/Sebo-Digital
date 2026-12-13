@@ -36,7 +36,7 @@ class CompraWorkflowTest {
                 "Dinheiro", LocalDateTime.now(), "PENDENTE");
 
         assertTrue(compraService.adicionarCompra(compra));
-        assertEquals("PAGA", compra.getStatus());
+        assertEquals("PENDENTE", compra.getStatus());
         assertEquals(1, compraService.getTotalCompras());
     }
 

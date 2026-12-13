@@ -43,7 +43,7 @@ public class CompraServiceTest {
         boolean resultado = compraService.adicionarCompra(compra);
         
         assertTrue("Compra deve ser registrada com sucesso", resultado);
-        assertEquals("Status deve ser PAGA", "PAGA", compra.getStatus());
+        assertEquals("Status deve ser PENDENTE", "PENDENTE", compra.getStatus());
         assertEquals("Total de compras deve ser 1", 1, compraService.getTotalCompras());
     }
 
@@ -75,7 +75,7 @@ public class CompraServiceTest {
         assertEquals("Cliente deve ser João Silva (CPF)", "12345678901", relatorio.getCpfCliente());
         assertEquals("Livro deve ser Dom Casmurro", "Dom Casmurro", relatorio.getTituloLivro());
         assertEquals("Valor deve ser 30.00", 30.00, relatorio.getValorTotal(), 0.01);
-        assertEquals("Forma de pagamento deve ser Cartão de Crédito", "Cartão de Crédito", 
+        assertEquals("Forma de pagamento deve ser Cartão de Crédito", "Cartão de Crédito",
                     relatorio.getFormaPagamento());
     }
 }

@@ -26,6 +26,10 @@ mvn clean verify
 
 A suíte padrão não precisa de um SQL Server ativo. O driver JDBC está no escopo `runtime`, e o smoke test do banco fica desativado a menos que seja solicitado explicitamente.
 
+## Strategy no fluxo de compras (desafio DIO)
+
+A [issue #13](https://github.com/Micel357/Sebo-Digital/issues/13) registra que `CompraService.adicionarCompra` marcava uma compra como `PAGA` sem confirmação. Agora o cadastro valida quantidade, total e meio de pagamento e registra `PENDENTE`, mesmo que a entrada informe outro status. O total recebido como `double` é arredondado para centavos com `HALF_UP` no cadastro; valores abaixo de um centavo são rejeitados. `confirmarPagamento` só marca `PAGA` quando a `EstrategiaPagamento` escolhida confirma; uma recusa permite outra tentativa. O serviço guarda uma cópia privada da compra; consulte novamente o histórico ou relatório para observar o estado após a confirmação. As cópias consultadas preservam a identidade e também podem ser usadas para confirmar, sem serem retidas pelo serviço. Espaços nas pontas do meio são removidos e a comparação ignora maiúsculas/minúsculas. Meios históricos como `Cartão de Crédito` continuam cadastráveis, mas permanecem pendentes até que uma estratégia correspondente seja fornecida. As implementações `PixSimulado` e `DinheiroSimulado` ficam em `src/main/java/com/sebo/service`, com cobertura em `src/test/java/com/sebo/service`. Não há pagamento real ou integração bancária. Execute `mvn clean verify` na raiz para testar.
+
 ## SQL Server
 
 A integração usa JDBC e as variáveis de ambiente `SEBO_DB_URL`, `SEBO_DB_USER` e `SEBO_DB_PASSWORD`. O arquivo `.env.example` mostra valores locais de exemplo; Java e Maven não carregam arquivos `.env` automaticamente. Configure as variáveis no terminal ou na configuração de execução do IntelliJ.

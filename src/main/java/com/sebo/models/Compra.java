@@ -1,8 +1,10 @@
 package com.sebo.models;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 public class Compra {
+    private UUID identidadeRegistro = UUID.randomUUID();
     private String cpfCliente;
     private String tituloLivro;
     private int quantidade;
@@ -79,6 +81,18 @@ public class Compra {
 
     public void setStatus(String status) {
         this.status = status;
+    }
+
+    /** Identidade imutável desta compra, preservada nas cópias para consulta. */
+    public UUID getIdentidadeRegistro() {
+        return identidadeRegistro;
+    }
+
+    public Compra copia() {
+        Compra copia = new Compra(cpfCliente, tituloLivro, quantidade, valorTotal,
+                formaPagamento, dataHora, status);
+        copia.identidadeRegistro = identidadeRegistro;
+        return copia;
     }
 
     @Override
