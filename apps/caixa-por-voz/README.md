@@ -40,6 +40,12 @@ $env:OPENAI_API_KEY = 'sua-chave-fornecida-localmente'
 
 O perfil `real` chama os modelos configurados de transcrição, chat e síntese. Nenhuma chamada paga foi feita para validar este módulo. O perfil `demo` desativa a autoconfiguração dos modelos externos e usa adaptadores que reportam explicitamente indisponibilidade; a rota de voz retorna `TRANSCRIPTION_FAILED` sem gravar despesa, enquanto a API REST continua disponível. O perfil `demo` não precisa de `OPENAI_API_KEY`.
 
+### Segurança e custo local
+
+A aplicação fica bindada a `127.0.0.1` e não implementa autenticação. Isso restringe acesso de rede no padrão, mas não impede outros processos locais de chamar a API. No perfil `real`, esses pedidos podem consumir a cota da chave configurada e o fluxo de voz pode registrar despesas no livro-caixa. Mantenha a demo local; antes de expor o serviço a outros usuários ou à rede, implemente autenticação e limites de uso/custo. Não trate `Idempotency-Key` como credencial.
+
+Se a conexão HTTP cair depois do commit, o registro pode já estar salvo. Repetir exatamente o mesmo áudio com a mesma chave evita duplicar a despesa e recupera o recibo canônico, mas o fluxo atual pode repetir transcrição e chat antes de descobrir o recibo persistido; no perfil `real`, essa repetição pode gerar novas chamadas faturáveis. Reutilizar a chave com outra despesa retorna `409 Conflict`.
+
 Para executar a suíte sem MySQL ou credenciais:
 
 Use a instalação Maven do núcleo descrita acima uma vez por checkout limpo, pois o catálogo usa esse artefato local; o banco de teste do módulo continua sendo H2.
@@ -65,7 +71,7 @@ curl.exe --get --data-urlencode 'titulo=Dom Casmurro' http://127.0.0.1:8080/api/
 
 Categorias: `EMBALAGENS`, `TRANSPORTE`, `LIMPEZA`, `ALUGUEL`, `ENERGIA`, `AGUA`, `INTERNET`, `MANUTENCAO`, `MATERIAL_ESCRITORIO` e `OUTROS`.
 
-Envie um áudio WAV PCM sem compressão (PCM clássico ou extensível com subtipo PCM), mono ou estéreo, de 8 a 96 kHz, com 8, 16, 24 ou 32 bits, até 10 MiB e 60 segundos. O servidor confere os campos PCM entre si antes da transcrição. O transcript de exemplo “Gastei R$ 18 com embalagens” é interpretado como `1800` centavos. Frases sem descrição, categoria ou um único valor inequívoco não gravam. Áudio e transcrição ficam apenas em memória durante a requisição e não são registrados em log. A resposta inclui o recibo persistido e áudio MP3 em Base64; se a síntese falhar depois do commit, retorna texto com o mesmo identificador e orienta a não repetir o lançamento.
+Envie um áudio WAV PCM sem compressão (PCM clássico ou extensível com subtipo PCM), mono ou estéreo, de 8 a 96 kHz, com 8, 16, 24 ou 32 bits, até 10 MiB e 60 segundos. O servidor confere os campos PCM entre si antes da transcrição. O parser determinístico aceita valor numérico explícito em reais, como “Gastei R$ 18 com embalagens” (`1800` centavos) e “Gastei R$ 18,50 com embalagens” (`1850` centavos); valor por extenso ainda pede esclarecimento e não grava. Frases sem descrição, categoria ou um único valor inequívoco não gravam. Áudio e transcrição ficam apenas em memória durante a requisição e não são registrados em log. A resposta inclui o recibo persistido e áudio MP3 em Base64; se a síntese falhar depois do commit, retorna texto com o mesmo identificador e orienta a não repetir o lançamento.
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8080/api/voz `
@@ -86,3 +92,40 @@ A suíte Gradle foi executada com JDK 25 e Gradle 9.4.1 (`clean build`, modo off
 Para repetir essa validação, use MySQL local novo e descartável, aplique `src/main/resources/db/schema-mysql.sql` conforme os comandos desta seção, crie um usuário local com `SELECT` e `INSERT` sobre `caixa_sebo_demo`, configure `CAIXA_DB_USER` e `CAIXA_DB_PASSWORD`, então execute `.\gradlew.bat clean build` e inicie o artefato com `java -jar build/libs/caixa-por-voz-0.1.0-SNAPSHOT.jar --spring.profiles.active=demo --server.address=127.0.0.1 --spring.datasource.url=jdbc:mysql://127.0.0.1:3317/caixa_sebo_demo`. Use os exemplos HTTP acima para POST/GET e um WAV PCM permitido para conferir a resposta explícita de transcrição indisponível. O teste automatizado com adapters falsos cobre a rota de voz bem-sucedida, mas transcrição/chat/TTS reais e o perfil `real` não foram validados. O catálogo chama `LivroService.buscarTodosPorTitulo` do artefato `com.sebo:sebo-digital-testes:1.1.0`; as classes do núcleo não foram copiadas.
 
 Este recorte foi inspirado no problema descrito na issue [#13 do Sebo Digital](https://github.com/Micel357/Sebo-Digital/issues/13) e no desafio [Desenvolvendo sua API Inteligente com reconhecimento de fala e Spring Boot — DIO](https://web.dio.me/lab/desenvolvendo-sua-api-inteligente-com-reconhecimento-de-fala-e-spring-boot-1/learning/68a98b5a-435c-492c-8da2-ee9ef88e1538). O roteiro de Spring AI também consulta o material [05-spring-ai da DIO](https://github.com/digitalinnovationone/dio-spring-boot-learning-track/tree/main/05-spring-ai). O núcleo Java 11/Maven é consumido como artefato local, sem alterar o projeto principal ou publicar pacote.
+
+### Build reproduzível em checkout limpo
+
+O módulo precisa primeiro do artefato Java 11 do núcleo no repositório Maven que será passado a Gradle. Maven e os JDKs não são incluídos no checkout; use Maven 3.9.11, JDK 11 para o núcleo e JDK 25 para o módulo. Os comandos abaixo usam um repositório Maven isolado e não dependem de um JAR versionado.
+
+PowerShell, a partir da raiz do repositório:
+
+```powershell
+$MAVEN_REPO = Join-Path $env:TEMP 'sebo-m2-caixa-voz'
+$env:JAVA_HOME = 'C:\caminho\para\jdk-11'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+mvn --batch-mode --no-transfer-progress "-Dmaven.repo.local=$MAVEN_REPO" clean install -DskipTests
+
+$env:JAVA_HOME = 'C:\caminho\para\jdk-25'
+$env:Path = "$env:JAVA_HOME\bin;$env:Path"
+Push-Location apps\caixa-por-voz
+.\gradlew.bat --no-daemon --console=plain "-PseboMavenRepository=$MAVEN_REPO" clean build
+Pop-Location
+```
+
+POSIX shell, a partir da raiz do repositório:
+
+```sh
+MAVEN_REPO="$(mktemp -d)"
+export JAVA_HOME=/caminho/para/jdk-11
+export PATH="$JAVA_HOME/bin:$PATH"
+mvn --batch-mode --no-transfer-progress "-Dmaven.repo.local=$MAVEN_REPO" clean install -DskipTests
+
+export JAVA_HOME=/caminho/para/jdk-25
+export PATH="$JAVA_HOME/bin:$PATH"
+cd apps/caixa-por-voz
+./gradlew --no-daemon --console=plain "-PseboMavenRepository=$MAVEN_REPO" clean build
+```
+
+O workflow existente da raiz testa apenas Maven/Java 11 e não valida o módulo Gradle. A sequência acima executa manualmente a verificação do módulo.
+
+Validação local desta revisão: `mvn clean verify` com Java 11 terminou em `BUILD SUCCESS`, com 62 testes contabilizados, zero falhas, zero erros e dois testes SQL opt-in ignorados. `./gradlew clean build`/`gradlew.bat clean build` com Java 25 e cache offline terminou em `BUILD SUCCESSFUL`, com 22 testes, zero falhas, zero erros e zero ignorados. O teste `RealAiConfigurationTest` inicializa o perfil `real` usando mocks de `TranscriptionModel`, `ChatClient` e `TextToSpeechModel` e verifica o encaminhamento de WAV, ferramenta e áudio; não chama a OpenAI nem valida provedores reais. Esta validação foi executada no Windows; WSL/Linux não estava disponível. Não há workflow específico para Gradle no momento; o workflow GitHub existente para o núcleo não executa esta suíte.
