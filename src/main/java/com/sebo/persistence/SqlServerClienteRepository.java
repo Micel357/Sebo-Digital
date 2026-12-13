@@ -67,7 +67,7 @@ public class SqlServerClienteRepository implements ClienteRepository {
 
     @Override
     public void inserir(String cpfNormalizado, Cliente cliente) {
-        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
+        ClienteRepository.exigirClienteCorrespondente(cpfNormalizado, cliente);
         try (Connection connection = connectionFactory.openConnection();
              PreparedStatement statement = connection.prepareStatement(SQL_INSERT)) {
             statement.setString(1, cpfNormalizado);
@@ -85,7 +85,7 @@ public class SqlServerClienteRepository implements ClienteRepository {
 
     @Override
     public boolean atualizar(String cpfNormalizado, Cliente cliente) {
-        ClienteRepository.exigirCpfCanonico(cpfNormalizado);
+        ClienteRepository.exigirClienteCorrespondente(cpfNormalizado, cliente);
         try (Connection connection = connectionFactory.openConnection();
              PreparedStatement statement = connection.prepareStatement(SQL_UPDATE)) {
             statement.setString(1, cliente.getNome());

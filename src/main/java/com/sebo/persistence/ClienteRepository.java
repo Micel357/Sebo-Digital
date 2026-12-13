@@ -10,6 +10,13 @@ public interface ClienteRepository {
             throw new IllegalArgumentException("CPF canônico inválido");
         }
     }
+
+    static void exigirClienteCorrespondente(String cpfCanonico, Cliente cliente) {
+        exigirCpfCanonico(cpfCanonico);
+        if (cliente == null || !cpfCanonico.equals(ValidadorCPF.normalizarCPF(cliente.getCpf()))) {
+            throw new IllegalArgumentException("CPF do cliente não corresponde à chave");
+        }
+    }
     boolean existePorCpf(String cpfNormalizado);
 
     Cliente buscarPorCpf(String cpfNormalizado);

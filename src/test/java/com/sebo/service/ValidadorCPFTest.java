@@ -32,5 +32,12 @@ class ValidadorCPFTest {
         assertThrows(IllegalArgumentException.class, () -> servico.buscarPorCPF("529A98224725"));
         InMemoryClienteRepository repositorio = new InMemoryClienteRepository();
         assertThrows(IllegalArgumentException.class, () -> repositorio.buscarPorCpf("529.982.247-25"));
+        assertThrows(IllegalArgumentException.class, () -> repositorio.inserir("52998224725",
+                new Cliente("Outra", "11144477735", "outra@example.com", null)));
+        Cliente original = new Cliente("Ana", "529.982.247-25", "ana@example.com", null);
+        repositorio.inserir("52998224725", original);
+        original.setCpf("11144477735");
+        repositorio.buscarPorCpf("52998224725").setCpf("11144477735");
+        assertEquals("52998224725", repositorio.buscarPorCpf("52998224725").getCpf());
     }
 }
