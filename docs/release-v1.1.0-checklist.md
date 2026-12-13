@@ -14,8 +14,8 @@
 
 - [ ] Aprovar o diff final das issues #12, #13 e #14, incluindo revisão de segurança e compatibilidade.
 - [ ] Integrar em `main` e confirmar CI verde no **SHA final de `main`** com `mvn clean verify` em Java 11.
-- [ ] Validar em SQL Server descartável com dados fictícios o schema e a ida/volta de cadastro, busca, atualização e remoção de cliente; se indisponível, registrar a lacuna explicitamente na decisão de release.
-- [ ] Executar `SqlServerClienteRoundTripIntegrationTest` no banco local descartável identificado. Neste ambiente, não há WSL instalado nem Docker, Podman, SqlLocalDB, sqlcmd, serviço MSSQL ou variáveis de conexão; o teste permanece opt-in e não foi executado contra um servidor real.
+- [x] Validar o schema versionado e a ida/volta de cliente fictício em SQL Server descartável, sem dados reais. Evidência independente no código de `dc11d79`: SQL Server 2022 Developer 16.0.4315.2 em ambiente cloud efêmero, limitado a `127.0.0.1`; scripts `000`/`001` aplicados, banco de teste com nome exclusivo; Corretto Java 11.0.33.1 e driver `13.6.2.jre11`. `SqlServerConnectionIntegrationTest` e `SqlServerClienteRoundTripIntegrationTest`: 2/2 aprovados, zero ignorados. A ida/volta cobriu cadastro, busca com e sem máscara, atualização, duplicidade sem sobrescrita e remoção.
+- [ ] Executar Maven integral com **ambos** os testes SQL opt-in habilitados no mesmo ambiente. A suíte local Windows em `dc11d79` teve 57 aprovados e 2 SQL ignorados; o resultado SQL acima executou somente as duas classes, não a suíte completa habilitada.
 - [ ] Decidir se o valor informado na compra é aceitável para a release; o modelo de livro ainda não define preço autoritativo para conferência.
 - [ ] Auditar CPFs legados inválidos antes de ativar a validação, sem migração ou exclusão automática.
 - [ ] Conferir README e CHANGELOG contra o SHA final e aprovar estas notas.
