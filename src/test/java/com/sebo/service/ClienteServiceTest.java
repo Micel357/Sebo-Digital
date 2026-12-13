@@ -93,7 +93,9 @@ public class ClienteServiceTest {
             clienteService.cadastrarCliente(cliente);
             fail("Deve lançar exceção para CPF com formato inválido");
         } catch (Exception e) {
-            assertEquals("O CPF deve conter exatamente 11 dígitos", "O CPF deve conter exatamente 11 dígitos", e.getMessage());
+            assertEquals("mensagem informa o formato e os dígitos verificadores esperados",
+                    "CPF inválido: use 11 dígitos ASCII ou a máscara XXX.XXX.XXX-XX com dígitos verificadores válidos",
+                    e.getMessage());
         }
     }
 

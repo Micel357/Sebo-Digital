@@ -218,6 +218,81 @@ class IdentidadeAcervoTest {
         }
     }
 
+    @Test
+    void estrategiaQueLimpaDuranteCallbackNaoAprovaRegistroFantasmaNemBloqueiaExemplar() throws Exception {
+        Livro livro = exemplar("Bom");
+        livros.adicionarLivro(livro);
+        Compra compra = compra(livro);
+        compras.adicionarCompra(compra);
+        EstrategiaPagamento limpaEAprova = new EstrategiaPagamento() {
+            public String getFormaPagamento() { return "Pix"; }
+            public boolean confirmar(BigDecimal total) {
+                compras.limpar();
+                return true;
+            }
+        };
+        assertThrows(IllegalStateException.class,
+                () -> compras.confirmarPagamento(compra, limpaEAprova));
+        assertEquals(0, compras.getTotalCompras());
+
+        Compra novaCompra = compra(livro);
+        compras.adicionarCompra(novaCompra);
+        assertTrue(compras.confirmarPagamento(novaCompra, new PixSimulado(true)));
+        assertEquals("PAGA", compras.obterRelatorioCompra(novaCompra.getIdentidadeRegistro()).getStatus());
+    }
+
+    @Test
+    void getterECallbackDaStrategyBloqueiamReentradaAntesDeOutroCallback() throws Exception {
+        Livro livro = exemplar("Bom");
+        livros.adicionarLivro(livro);
+        Compra atual = compra(livro);
+        Compra outra = compra(livro);
+        compras.adicionarCompra(atual);
+        compras.adicionarCompra(outra);
+        AtomicInteger chamadasAninhadas = new AtomicInteger();
+        EstrategiaPagamento estrategiaAninhada = new EstrategiaPagamento() {
+            public String getFormaPagamento() { chamadasAninhadas.incrementAndGet(); return "Pix"; }
+            public boolean confirmar(BigDecimal total) { chamadasAninhadas.incrementAndGet(); return true; }
+        };
+        EstrategiaPagamento strategyReentrante = new EstrategiaPagamento() {
+            public String getFormaPagamento() {
+                assertThrows(IllegalStateException.class,
+                        () -> compras.confirmarPagamento(atual, estrategiaAninhada));
+                assertThrows(IllegalStateException.class,
+                        () -> compras.confirmarPagamento(outra, estrategiaAninhada));
+                return "Pix";
+            }
+
+            public boolean confirmar(BigDecimal total) {
+                assertThrows(IllegalStateException.class,
+                        () -> compras.confirmarPagamento(atual, estrategiaAninhada));
+                assertThrows(IllegalStateException.class,
+                        () -> compras.confirmarPagamento(outra, estrategiaAninhada));
+                return true;
+            }
+        };
+
+        assertTrue(compras.confirmarPagamento(atual, strategyReentrante));
+        assertEquals(0, chamadasAninhadas.get());
+        assertEquals("PAGA", compras.obterRelatorioCompra(atual.getIdentidadeRegistro()).getStatus());
+        assertEquals("PENDENTE", compras.obterRelatorioCompra(outra.getIdentidadeRegistro()).getStatus());
+    }
+
+    @Test
+    void falhaAoObterMeioLiberaReservaParaNovaTentativa() throws Exception {
+        Livro livro = exemplar("Bom");
+        livros.adicionarLivro(livro);
+        Compra compra = compra(livro);
+        compras.adicionarCompra(compra);
+        EstrategiaPagamento getterFalha = new EstrategiaPagamento() {
+            public String getFormaPagamento() { throw new IllegalStateException("getter falhou"); }
+            public boolean confirmar(BigDecimal total) { fail("callback não deve ser chamado"); return true; }
+        };
+        assertThrows(IllegalStateException.class,
+                () -> compras.confirmarPagamento(compra, getterFalha));
+        assertTrue(compras.confirmarPagamento(compra, new PixSimulado(true)));
+    }
+
     private boolean tentarPagar(Compra compra, EstrategiaPagamento estrategia) {
         try {
             return compras.confirmarPagamento(compra, estrategia);

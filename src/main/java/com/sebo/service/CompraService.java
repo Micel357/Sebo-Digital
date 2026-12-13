@@ -17,6 +17,7 @@ public class CompraService {
     // Somente compras cadastradas ocupam o mapa; consultas devolvem cópias com o mesmo ID.
     private final Map<UUID, Compra> registros = new HashMap<>();
     private final Set<Long> exemplaresVendidos = new HashSet<>();
+    private final Set<Long> exemplaresEmConfirmacao = new HashSet<>();
     private ClienteService clienteService;
     private LivroService livroService;
 
@@ -87,7 +88,8 @@ public class CompraService {
     }
 
     public synchronized boolean confirmarPagamento(Compra compra, EstrategiaPagamento estrategia) {
-        Compra registro = compra == null ? null : registros.get(compra.getIdentidadeRegistro());
+        UUID idCompra = compra == null ? null : compra.getIdentidadeRegistro();
+        Compra registro = idCompra == null ? null : registros.get(idCompra);
         if (registro == null) {
             throw new IllegalArgumentException("Compra não registrada");
         }
@@ -97,22 +99,40 @@ public class CompraService {
         if (!"PENDENTE".equals(registro.getStatus())) {
             throw new IllegalStateException("Compra não está pendente");
         }
-        if (exemplaresVendidos.contains(registro.getIdLivro())) {
+        long idLivro = registro.getIdLivro();
+        if (exemplaresVendidos.contains(idLivro)) {
             throw new IllegalStateException("Exemplar já vendido");
         }
-        if (!normalizarMeio(registro.getFormaPagamento())
-                .equalsIgnoreCase(normalizarMeio(estrategia.getFormaPagamento()))) {
-            throw new IllegalArgumentException("Estratégia não corresponde à forma de pagamento");
+        if (!exemplaresEmConfirmacao.add(idLivro)) {
+            throw new IllegalStateException("Confirmação do exemplar já está em andamento");
         }
-        boolean aprovado = estrategia.confirmar(BigDecimal.valueOf(registro.getValorTotal()));
-        if (aprovado) {
-            if (exemplaresVendidos.contains(registro.getIdLivro())) {
-                throw new IllegalStateException("Exemplar já vendido");
+        try {
+            String formaPagamento = normalizarMeio(estrategia.getFormaPagamento());
+            if (!registroAtualEPendente(idCompra, registro)) {
+                throw new IllegalStateException("Compra deixou de estar registrada e pendente durante a seleção da estratégia");
             }
-            registro.setStatus("PAGA");
-            exemplaresVendidos.add(registro.getIdLivro());
+            if (!normalizarMeio(registro.getFormaPagamento()).equalsIgnoreCase(formaPagamento)) {
+                throw new IllegalArgumentException("Estratégia não corresponde à forma de pagamento");
+            }
+            boolean aprovado = estrategia.confirmar(BigDecimal.valueOf(registro.getValorTotal()));
+            if (!registroAtualEPendente(idCompra, registro)) {
+                throw new IllegalStateException("Compra deixou de estar registrada e pendente durante a confirmação");
+            }
+            if (aprovado) {
+                if (exemplaresVendidos.contains(idLivro)) {
+                    throw new IllegalStateException("Exemplar já vendido");
+                }
+                registro.setStatus("PAGA");
+                exemplaresVendidos.add(idLivro);
+            }
+            return aprovado;
+        } finally {
+            exemplaresEmConfirmacao.remove(idLivro);
         }
-        return aprovado;
+    }
+
+    private boolean registroAtualEPendente(UUID idCompra, Compra registro) {
+        return registros.get(idCompra) == registro && "PENDENTE".equals(registro.getStatus());
     }
 
     private static String normalizarMeio(String meio) {
