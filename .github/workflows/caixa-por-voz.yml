@@ -1,0 +1,54 @@
+name: Caixa por Voz — Java 25 / Gradle
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - '.github/workflows/caixa-por-voz.yml'
+      - 'apps/caixa-por-voz/**'
+      - 'pom.xml'
+      - 'src/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Caixa por Voz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MAVEN_REPO: ${{ runner.temp }}/sebo-m2-caixa-por-voz
+
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Temurin 11 for the Sebo core
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Compile and install core artifact in an isolated Maven repository
+        run: >-
+          mvn --batch-mode --no-transfer-progress
+          "-Dmaven.repo.local=$MAVEN_REPO"
+          clean install -DskipTests
+
+      - name: Set up Temurin 25 for Caixa por Voz
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Build and test Caixa por Voz
+        working-directory: apps/caixa-por-voz
+        run: >-
+          ./gradlew --no-daemon --console=plain
+          "-PseboMavenRepository=$MAVEN_REPO"
+          clean build
