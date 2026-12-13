@@ -65,7 +65,7 @@ curl.exe --get --data-urlencode 'titulo=Dom Casmurro' http://127.0.0.1:8080/api/
 
 Categorias: `EMBALAGENS`, `TRANSPORTE`, `LIMPEZA`, `ALUGUEL`, `ENERGIA`, `AGUA`, `INTERNET`, `MANUTENCAO`, `MATERIAL_ESCRITORIO` e `OUTROS`.
 
-Envie um áudio WAV PCM sem compressão, mono ou estéreo, de 8 a 96 kHz, com 8, 16, 24 ou 32 bits, até 10 MiB e 60 segundos. O servidor confere os campos PCM entre si antes da transcrição. O transcript de exemplo “Gastei R$ 18 com embalagens” é interpretado como `1800` centavos. Frases sem descrição, categoria ou um único valor inequívoco não gravam. Áudio e transcrição ficam apenas em memória durante a requisição e não são registrados em log. A resposta inclui o recibo persistido e áudio MP3 em Base64; se a síntese falhar depois do commit, retorna texto com o mesmo identificador e orienta a não repetir o lançamento.
+Envie um áudio WAV PCM sem compressão (PCM clássico ou extensível com subtipo PCM), mono ou estéreo, de 8 a 96 kHz, com 8, 16, 24 ou 32 bits, até 10 MiB e 60 segundos. O servidor confere os campos PCM entre si antes da transcrição. O transcript de exemplo “Gastei R$ 18 com embalagens” é interpretado como `1800` centavos. Frases sem descrição, categoria ou um único valor inequívoco não gravam. Áudio e transcrição ficam apenas em memória durante a requisição e não são registrados em log. A resposta inclui o recibo persistido e áudio MP3 em Base64; se a síntese falhar depois do commit, retorna texto com o mesmo identificador e orienta a não repetir o lançamento.
 
 ```powershell
 curl.exe -X POST http://127.0.0.1:8080/api/voz `

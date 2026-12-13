@@ -67,10 +67,21 @@ public class AudioUploadPolicy {
                 long declaredBlockAlign = unsignedShort(wav, (int) chunkData + 12);
                 long bitsPerSample = unsignedShort(wav, (int) chunkData + 14);
 
-                if (audioFormat != 1) {
+                if (audioFormat != 1 && audioFormat != 0xFFFE) {
                     throw new AudioPayloadInvalidoException("Formato aceito: WAV PCM sem compressão");
                 }
-                if (channels < 1 || channels > 2 || sampleRate < 8000 || sampleRate > 96000
+                if (audioFormat == 0xFFFE) {
+                    if (chunkLength < 40 || unsignedShort(wav, (int) chunkData + 16) < 22
+                            || !isPcmSubFormat(wav, (int) chunkData + 24)) {
+                        throw new AudioPayloadInvalidoException("WAV extensível deve declarar subtipo PCM");
+                    }
+                    long validBitsPerSample = unsignedShort(wav, (int) chunkData + 18);
+                    long channelMask = unsignedInt(wav, (int) chunkData + 20);
+                    if (validBitsPerSample < 1 || validBitsPerSample > bitsPerSample
+                            || (channelMask != 0 && Long.bitCount(channelMask) != channels)) {
+                        throw new AudioPayloadInvalidoException("Metadados PCM extensível inconsistentes");
+                    }
+                }                if (channels < 1 || channels > 2 || sampleRate < 8000 || sampleRate > 96000
                         || (bitsPerSample != 8 && bitsPerSample != 16
                                 && bitsPerSample != 24 && bitsPerSample != 32)) {
                     throw new AudioPayloadInvalidoException("Parâmetros PCM WAV não suportados");
@@ -108,6 +119,19 @@ public class AudioUploadPolicy {
         return new String(bytes, offset, length, StandardCharsets.US_ASCII);
     }
 
+    private boolean isPcmSubFormat(byte[] bytes, int offset) {
+        return unsignedInt(bytes, offset) == 1
+                && unsignedShort(bytes, offset + 4) == 0
+                && unsignedShort(bytes, offset + 6) == 0x0010
+                && bytes[offset + 8] == (byte) 0x80
+                && bytes[offset + 9] == 0
+                && bytes[offset + 10] == 0
+                && bytes[offset + 11] == (byte) 0xaa
+                && bytes[offset + 12] == 0
+                && bytes[offset + 13] == 0x38
+                && bytes[offset + 14] == (byte) 0x9b
+                && bytes[offset + 15] == 0x71;
+    }
     private int unsignedShort(byte[] bytes, int offset) {
         return (bytes[offset] & 0xff) | ((bytes[offset + 1] & 0xff) << 8);
     }

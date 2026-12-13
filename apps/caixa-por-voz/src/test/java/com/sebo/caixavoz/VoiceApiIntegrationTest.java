@@ -279,6 +279,15 @@ class VoiceApiIntegrationTest {
     }
 
     @Test
+    void aceitaWavPcmExtensivelComMetadadosCoerentes() throws Exception {
+        MvcResult result = postVoice(UUID.randomUUID().toString(), extensiblePcmWav(), "audio/wav");
+
+        assertEquals(200, result.getResponse().getStatus());
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertEquals("REGISTERED", response.get("status").asText());
+        assertEquals(1, repository.count());
+    }
+    @Test
     void rejeitaWavComFormatoQueNaoPermiteConferirDuracaoAntesDaTranscricao() throws Exception {
         byte[] unsupported = wavWithHeader(3, 8000, 1, 32_000, 2, 16, 976_000);
         MvcResult result = postVoice(UUID.randomUUID().toString(), unsupported, "audio/wav");
@@ -340,6 +349,30 @@ class VoiceApiIntegrationTest {
         return pcmWav(8000, 16000, dataLength);
     }
 
+    private static byte[] extensiblePcmWav() throws IOException {
+        int dataLength = 32_000;
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(68 + dataLength);
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeBytes("RIFF");
+        writeLittleInt(out, 60 + dataLength);
+        out.writeBytes("WAVEfmt ");
+        writeLittleInt(out, 40);
+        writeLittleShort(out, 0xfffe);
+        writeLittleShort(out, 1);
+        writeLittleInt(out, 8000);
+        writeLittleInt(out, 16000);
+        writeLittleShort(out, 2);
+        writeLittleShort(out, 16);
+        writeLittleShort(out, 22);
+        writeLittleShort(out, 16);
+        writeLittleInt(out, 4);
+        out.write(new byte[] {1, 0, 0, 0, 0, 0, 16, 0, (byte) 0x80, 0, 0, (byte) 0xaa,
+                0, 0x38, (byte) 0x9b, 0x71});
+        out.writeBytes("data");
+        writeLittleInt(out, dataLength);
+        out.write(new byte[dataLength]);
+        return bytes.toByteArray();
+    }
     private static byte[] pcmWav(int sampleRate, int declaredBytesPerSecond, int dataLength) throws IOException {
         return wavWithHeader(1, sampleRate, 1, declaredBytesPerSecond, 2, 16, dataLength);
     }
