@@ -6,7 +6,7 @@ Estou resgatando alguns projetos antigos da faculdade para testar minhas capacid
 
 O projeto tem modelos e serviços Java para clientes, funcionários, livros e compras. O serviço de clientes agora pode usar persistência JDBC no SQL Server; os demais serviços continuam guardando dados em memória. Os testes existentes seguem usando o adaptador em memória.
 
-Ainda não há API REST Spring Boot, frontend nem integração com a Open Library. Essas etapas ficam para Issues futuras.
+O núcleo Java 11/Maven ainda não inclui API REST Spring Boot, frontend nem integração com a Open Library. Separadamente, o módulo [Caixa por Voz](apps/caixa-por-voz/README.md) oferece uma API REST para o livro-caixa de despesas operacionais fictícias; ele não acrescenta endpoints REST ao fluxo de compras do núcleo. Consulte também os guias de [configuração](config/README.md) e de [dados e persistência](data/README.md).
 
 ## Tecnologias
 
