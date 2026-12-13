@@ -50,6 +50,9 @@ class IdentidadeAcervoTest {
         consulta.setCodigo(9999);
         consulta.setCpf("00000000191");
         assertEquals(1, funcionarios.buscarPorCPF("11144477735").getCodigo());
+        assertThrows(Exception.class, () -> funcionarios.adicionarFuncionario(
+                new Funcionario("Duplicado", "11144477735", "Atendente")));
+        assertThrows(IllegalArgumentException.class, () -> funcionarios.buscarPorCPF("111A44477735"));
         assertThrows(Exception.class, () -> funcionarios.adicionarFuncionario(atendente));
         Funcionario outro = new Funcionario("Outra", "00000000191", "Atendente");
         funcionarios.adicionarFuncionario(outro);
@@ -111,6 +114,10 @@ class IdentidadeAcervoTest {
         assertEquals(gasto.getId(), compras.obterRelatorioCompra(segunda.getIdentidadeRegistro()).getIdLivro());
         assertThrows(IllegalStateException.class, () -> compras.obterRelatorioCompra("52998224725", "O Cortiço"));
         assertEquals(2, compras.buscarCompraPorCPF("529.982.247-25").size());
+        assertThrows(IllegalArgumentException.class,
+                () -> compras.buscarCompraPorCPF("529A98224725"));
+        assertThrows(IllegalArgumentException.class,
+                () -> compras.obterRelatorioCompra("529A98224725", "O Cortiço"));
         livros.limpar();
         assertEquals("O Cortiço", compras.obterRelatorioCompra(primeira.getIdentidadeRegistro()).getTituloLivro());
         assertEquals(bom.getId(), compras.obterRelatorioCompra(primeira.getIdentidadeRegistro()).getIdLivro());
