@@ -1,0 +1,99 @@
+package com.sebo.caixavoz.voice;
+
+import com.sebo.caixavoz.despesa.DespesaRecibo;
+import com.sebo.caixavoz.despesa.DespesaUseCases;
+import com.sebo.caixavoz.despesa.IdempotencyConflictException;
+import com.sebo.caixavoz.despesa.IdempotencyKeys;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+@Service
+public class VoiceOrchestrator {
+    private final AudioTranscriber transcriber;
+    private final VoiceAssistant assistant;
+    private final AudioSynthesizer synthesizer;
+    private final AudioUploadPolicy audioPolicy;
+    private final TimedVoiceCalls timedCalls;
+    private final ExpenseVoiceParser expenseParser;
+    private final DespesaUseCases expenseUseCases;
+    private final int maxResponseAudioBytes;
+
+    public VoiceOrchestrator(AudioTranscriber transcriber, VoiceAssistant assistant,
+            AudioSynthesizer synthesizer, AudioUploadPolicy audioPolicy, TimedVoiceCalls timedCalls,
+            ExpenseVoiceParser expenseParser, DespesaUseCases expenseUseCases,
+            @Value("${caixa.voice.max-response-audio-bytes:5242880}") int maxResponseAudioBytes) {
+        this.transcriber = transcriber;
+        this.assistant = assistant;
+        this.synthesizer = synthesizer;
+        this.audioPolicy = audioPolicy;
+        this.timedCalls = timedCalls;
+        this.expenseParser = expenseParser;
+        this.expenseUseCases = expenseUseCases;
+        this.maxResponseAudioBytes = maxResponseAudioBytes;
+    }
+
+    public VoiceResponse process(String idempotencyKey, byte[] audio, String contentType) {
+        String trustedKey = IdempotencyKeys.parse(idempotencyKey).toString();
+        audioPolicy.validar(audio, contentType);
+
+        String transcription = timedCalls.executar(VoiceStageException.Stage.TRANSCRIPTION,
+                () -> transcriber.transcrever(audio));
+        if (transcription == null || transcription.isBlank() || transcription.length() > 2000) {
+            return withSpeech("NEEDS_CLARIFICATION",
+                    "Não consegui identificar uma solicitação. Nenhuma despesa foi registrada.", null);
+        }
+
+        AnaliseDespesaVoz analysis = expenseParser.analisar(transcription);
+        if (analysis.tipo() == AnaliseDespesaVoz.Tipo.AMBIGUA_OU_INVALIDA) {
+            return withSpeech("NEEDS_CLARIFICATION", analysis.mensagem(), null);
+        }
+        if (analysis.tipo() == AnaliseDespesaVoz.Tipo.NAO_E_DESPESA) {
+            return withSpeech("NEEDS_CLARIFICATION",
+                    "Não reconheci uma despesa com valor e categoria claros. Nenhuma despesa foi registrada.", null);
+        }
+
+        RegisterExpenseTool tool = new RegisterExpenseTool(expenseUseCases, trustedKey, analysis.comando());
+        try {
+            timedCalls.executar(VoiceStageException.Stage.ASSISTANT,
+                    () -> assistant.responder(transcription, List.of(tool)));
+        } catch (VoiceStageException e) {
+            if (tool.failure() instanceof IdempotencyConflictException conflict) {
+                throw conflict;
+            }
+            if (tool.persistedReceipt() == null) {
+                throw e;
+            }
+        }
+        if (tool.failure() instanceof IdempotencyConflictException conflict) {
+            throw conflict;
+        }
+
+        DespesaRecibo receipt = tool.persistedReceipt();
+        if (receipt == null) {
+            return withSpeech("NOT_REGISTERED",
+                    "Não confirmei o registro e não vou afirmar que foi salvo. Nenhuma nova despesa foi registrada.", null);
+        }
+        String text = "Despesa registrada: " + receipt.categoria().name() + ", "
+                + receipt.valorCentavos() + " centavos. Identificador: " + receipt.id() + ".";
+        return withSpeech("REGISTERED", text, receipt);
+    }
+
+    private VoiceResponse withSpeech(String status, String text, DespesaRecibo receipt) {
+        try {
+            byte[] audio = timedCalls.executar(VoiceStageException.Stage.SYNTHESIS,
+                    () -> synthesizer.sintetizarMp3(text));
+            if (audio == null || audio.length == 0 || audio.length > maxResponseAudioBytes) {
+                throw new IllegalStateException("Resposta de áudio vazia ou acima do limite");
+            }
+            return new VoiceResponse(status, text, receipt == null ? null : receipt.id(),
+                    receipt == null ? null : receipt.valorCentavos(), "AVAILABLE", "audio/mpeg", audio);
+        } catch (RuntimeException failure) {
+            String fallback = receipt == null
+                    ? text + " A resposta em áudio ficou indisponível."
+                    : text + " A despesa já foi salva, mas o áudio falhou. Não repita o lançamento; use o identificador acima para conferência.";
+            return new VoiceResponse(status, fallback, receipt == null ? null : receipt.id(),
+                    receipt == null ? null : receipt.valorCentavos(), "UNAVAILABLE", null, null);
+        }
+    }
+}

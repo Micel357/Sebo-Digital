@@ -1,0 +1,376 @@
+package com.sebo.caixavoz;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import com.sebo.caixavoz.persistence.DespesaJpaRepository;
+import com.sebo.caixavoz.voice.AudioSynthesizer;
+import com.sebo.caixavoz.voice.AudioTranscriber;
+import com.sebo.caixavoz.voice.RegisterExpenseTool;
+import com.sebo.caixavoz.voice.VoiceAssistant;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Import(VoiceApiIntegrationTest.FakeAdaptersConfiguration.class)
+class VoiceApiIntegrationTest {
+    private static final String VALID_EXPENSE = "Gastei R$ 18 com embalagens";
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private DespesaJpaRepository repository;
+    @Autowired private FakeAdapters fakes;
+    @Value("${local.server.port}") private int localServerPort;
+
+    @BeforeEach
+    void reset() {
+        repository.deleteAll();
+        fakes.reset();
+    }
+
+    @Test
+    void restRegistraCentavosEConsultaPelaCategoria() throws Exception {
+        mvc.perform(post("/api/despesas")
+                        .header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(expenseJson("Embalagens", 1800)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.valorCentavos").value(1800))
+                .andExpect(jsonPath("$.categoria").value("EMBALAGENS"));
+
+        mvc.perform(get("/api/despesas").param("categoria", "embalagens"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].valorCentavos").value(1800));
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void rejeitaChaveAusenteCamposInvalidosEFracaoDeCentavo() throws Exception {
+        mvc.perform(post("/api/despesas").contentType(MediaType.APPLICATION_JSON)
+                        .content(expenseJson("Embalagens", 1800)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("CHAVE_IDEMPOTENCIA_INVALIDA"));
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson("Embalagens", 0)))
+                .andExpect(status().isUnprocessableEntity());
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson("Embalagens", -1)))
+                .andExpect(status().isUnprocessableEntity());
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson("Embalagens", 5_000_001)))
+                .andExpect(status().isUnprocessableEntity());
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"descricao\":\"caixas\",\"categoria\":\"EMBALAGENS\",\"valorCentavos\":\"10.5\"}"))
+                .andExpect(status().isUnprocessableEntity());
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"descricao\":\" \",\"categoria\":\"EMBALAGENS\",\"valorCentavos\":100}"))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, repository.count());
+    }
+
+    @Test
+    void replayRetornaMesmoReciboEReusoComDadosDiferentesConflita() throws Exception {
+        String key = UUID.randomUUID().toString();
+        MvcResult first = postExpense(key, "Embalagens", 1800, 201);
+        MvcResult replay = postExpense(key, "Embalagens", 1800, 200);
+        JsonNode firstJson = objectMapper.readTree(first.getResponse().getContentAsString());
+        JsonNode replayJson = objectMapper.readTree(replay.getResponse().getContentAsString());
+        assertEquals(firstJson.get("id").asText(), replayJson.get("id").asText());
+        assertTrue(replayJson.get("reaproveitada").asBoolean());
+
+        mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson("Embalagens", 1900)))
+                .andExpect(status().isConflict());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void repeticaoConcorrenteDaMesmaRequisicaoGravaUmaLinha() {
+        String key = UUID.randomUUID().toString();
+        List<CompletableFuture<Integer>> calls = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            calls.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    return postExpense(key, "Embalagens", 1800, 201, 200).getResponse().getStatus();
+                } catch (Exception e) {
+                    throw new CompletionException(e);
+                }
+            }));
+        }
+        calls.forEach(CompletableFuture::join);
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void multipartDeVozRegistraOsCentavosEConsultaRestConfirmaPersistencia() throws Exception {
+        MvcResult result = postVoice(UUID.randomUUID().toString(), wav(), "audio/wav");
+        assertEquals(200, result.getResponse().getStatus());
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertEquals("REGISTERED", response.get("status").asText());
+        assertEquals(1800, response.get("valorCentavos").asLong());
+        assertEquals("AVAILABLE", response.get("audioStatus").asText());
+        assertEquals(1, fakes.toolCalls.get());
+
+        mvc.perform(get("/api/despesas").param("categoria", "EMBALAGENS"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].valorCentavos").value(1800));
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void multipartRealHttpEmLoopbackGravaEGetConfirmaORecibo() throws Exception {
+        String boundary = "----caixa-" + UUID.randomUUID();
+        byte[] audio = wav();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        body.write(("--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"audio\"; filename=\"pedido.wav\"\r\n"
+                + "Content-Type: audio/wav\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        body.write(audio);
+        body.write(("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+
+        HttpURLConnection voice = (HttpURLConnection) new URL(
+                "http://127.0.0.1:" + localServerPort + "/api/voz").openConnection();
+        voice.setRequestMethod("POST");
+        voice.setDoOutput(true);
+        voice.setConnectTimeout(3000);
+        voice.setReadTimeout(5000);
+        voice.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        voice.setRequestProperty("Idempotency-Key", UUID.randomUUID().toString());
+        voice.setFixedLengthStreamingMode(body.size());
+        try (var output = voice.getOutputStream()) {
+            body.writeTo(output);
+        }
+        assertEquals(200, voice.getResponseCode());
+        JsonNode receipt;
+        try (InputStream input = voice.getInputStream()) {
+            receipt = objectMapper.readTree(input);
+        }
+        assertEquals("REGISTERED", receipt.get("status").asText());
+        assertEquals(1800, receipt.get("valorCentavos").asLong());
+        voice.disconnect();
+
+        HttpURLConnection history = (HttpURLConnection) new URL(
+                "http://127.0.0.1:" + localServerPort + "/api/despesas?categoria=EMBALAGENS")
+                .openConnection();
+        assertEquals(200, history.getResponseCode());
+        try (InputStream input = history.getInputStream()) {
+            assertEquals(1800, objectMapper.readTree(input).get(0).get("valorCentavos").asLong());
+        }
+        history.disconnect();
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void fraseAmbiguaNaoGravaEFalhaDeTranscricaoTemErroDiferenciado() throws Exception {
+        fakes.transcription = "Gastei R$ 18 com embalagens e transporte";
+        MvcResult ambiguous = postVoice(UUID.randomUUID().toString(), wav(), "audio/wav");
+        JsonNode response = objectMapper.readTree(ambiguous.getResponse().getContentAsString());
+        assertEquals("NEEDS_CLARIFICATION", response.get("status").asText());
+        assertEquals(0, repository.count());
+        assertEquals(0, fakes.toolCalls.get());
+
+        fakes.transcriptionFailure.set(true);
+        MvcResult transcriptionError = postVoice(UUID.randomUUID().toString(), wav(), "audio/wav");
+        assertEquals(502, transcriptionError.getResponse().getStatus());
+        assertTrue(transcriptionError.getResponse().getContentAsString().contains("TRANSCRIPTION_FAILED"));
+        // A transcription exception has its own machine-readable API error and no persistence.
+        assertEquals(0, repository.count());
+    }
+
+    @Test
+    void falhaTtsAposCommitDevolveIdEReplayNaoDuplica() throws Exception {
+        String key = UUID.randomUUID().toString();
+        fakes.synthesisFailure.set(true);
+        JsonNode first = objectMapper.readTree(postVoice(key, wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("REGISTERED", first.get("status").asText());
+        assertEquals("UNAVAILABLE", first.get("audioStatus").asText());
+        assertNotNull(first.get("despesaId").asText());
+        assertTrue(first.get("texto").asText().contains("Não repita o lançamento"));
+        assertEquals(1, repository.count());
+
+        fakes.synthesisFailure.set(false);
+        JsonNode replay = objectMapper.readTree(postVoice(key, wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals(first.get("despesaId").asText(), replay.get("despesaId").asText());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void reutilizarChaveVozComOutraDespesaRetornaConflitoSemSobrescrever() throws Exception {
+        String key = UUID.randomUUID().toString();
+        MvcResult first = postVoice(key, wav(), "audio/wav");
+        assertEquals(200, first.getResponse().getStatus());
+        assertEquals(1, repository.count());
+
+        fakes.transcription = "Gastei R$ 19 com embalagens";
+        MvcResult conflict = postVoice(key, wav(), "audio/wav");
+        assertEquals(409, conflict.getResponse().getStatus());
+        assertTrue(conflict.getResponse().getContentAsString().contains("CHAVE_IDEMPOTENCIA_REUTILIZADA"));
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void rejeitaFormatoEwavMalformadoAntesDeChamarTranscricao() throws Exception {
+        MvcResult wrongType = postVoice(UUID.randomUUID().toString(), wav(), "application/octet-stream");
+        assertEquals(415, wrongType.getResponse().getStatus());
+        assertEquals(0, fakes.transcriptionCalls.get());
+        MvcResult malformed = postVoice(UUID.randomUUID().toString(), new byte[80], "audio/wav");
+        assertEquals(422, malformed.getResponse().getStatus());
+        assertEquals(0, fakes.transcriptionCalls.get());
+        assertEquals(0, repository.count());
+    }
+
+    private MvcResult postExpense(String key, String category, long cents, int... expectedStatuses)
+            throws Exception {
+        MvcResult result = mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson(category, cents)))
+                .andReturn();
+        boolean expected = false;
+        for (int status : expectedStatuses) {
+            expected |= result.getResponse().getStatus() == status;
+        }
+        assertTrue(expected, "status inesperado: " + result.getResponse().getStatus());
+        return result;
+    }
+
+    private MvcResult postVoice(String key, byte[] audio, String contentType) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("audio", "voice.wav", contentType, audio);
+        return mvc.perform(multipart("/api/voz").file(file).header("Idempotency-Key", key)).andReturn();
+    }
+
+    private String expenseJson(String category, long cents) {
+        return "{\"descricao\":\"caixas de papel\",\"categoria\":\"" + category
+                + "\",\"valorCentavos\":" + cents + "}";
+    }
+
+    private static byte[] wav() throws IOException {
+        int dataLength = 32_000; // PCM mono, 8 kHz, 16-bit: 2 segundos.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(44 + dataLength);
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeBytes("RIFF");
+        writeLittleInt(out, 36 + dataLength);
+        out.writeBytes("WAVEfmt ");
+        writeLittleInt(out, 16);
+        writeLittleShort(out, 1);
+        writeLittleShort(out, 1);
+        writeLittleInt(out, 8000);
+        writeLittleInt(out, 16000);
+        writeLittleShort(out, 2);
+        writeLittleShort(out, 16);
+        out.writeBytes("data");
+        writeLittleInt(out, dataLength);
+        out.write(new byte[dataLength]);
+        return bytes.toByteArray();
+    }
+
+    private static void writeLittleInt(DataOutputStream out, int value) throws IOException {
+        out.writeByte(value & 0xff);
+        out.writeByte((value >>> 8) & 0xff);
+        out.writeByte((value >>> 16) & 0xff);
+        out.writeByte((value >>> 24) & 0xff);
+    }
+
+    private static void writeLittleShort(DataOutputStream out, int value) throws IOException {
+        out.writeByte(value & 0xff);
+        out.writeByte((value >>> 8) & 0xff);
+    }
+
+    @TestConfiguration
+    static class FakeAdaptersConfiguration {
+        @Bean
+        FakeAdapters fakeAdapters() {
+            return new FakeAdapters();
+        }
+    }
+
+    static class FakeAdapters implements AudioTranscriber, VoiceAssistant, AudioSynthesizer {
+        volatile String transcription = VALID_EXPENSE;
+        final AtomicBoolean transcriptionFailure = new AtomicBoolean();
+        final AtomicBoolean synthesisFailure = new AtomicBoolean();
+        final AtomicInteger transcriptionCalls = new AtomicInteger();
+        final AtomicInteger toolCalls = new AtomicInteger();
+
+        @Override
+        public String transcrever(byte[] audioWav) {
+            transcriptionCalls.incrementAndGet();
+            if (transcriptionFailure.get()) {
+                throw new IllegalStateException("falha simulada de transcrição");
+            }
+            return transcription;
+        }
+
+        @Override
+        public String responder(String transcricao, List<Object> ferramentasPermitidas) {
+            if (ferramentasPermitidas.size() != 1) {
+                throw new IllegalStateException("Somente a ferramenta de despesa validada é permitida");
+            }
+            Object tool = ferramentasPermitidas.get(0);
+            if (tool instanceof RegisterExpenseTool expenseTool) {
+                toolCalls.incrementAndGet();
+                return expenseTool.registrarDespesaValidada().id().toString();
+            }
+            throw new IllegalStateException("Ferramenta não permitida");
+        }
+
+        @Override
+        public byte[] sintetizarMp3(String texto) {
+            if (synthesisFailure.get()) {
+                throw new IllegalStateException("falha simulada de síntese");
+            }
+            return "ID3fake".getBytes(StandardCharsets.US_ASCII);
+        }
+
+        void reset() {
+            transcription = VALID_EXPENSE;
+            transcriptionFailure.set(false);
+            synthesisFailure.set(false);
+            transcriptionCalls.set(0);
+            toolCalls.set(0);
+        }
+    }
+}
