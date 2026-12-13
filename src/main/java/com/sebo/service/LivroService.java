@@ -1,12 +1,19 @@
 package com.sebo.service;
 
 import com.sebo.models.Livro;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 public class LivroService {
-    private Map<String, Livro> livros = new HashMap<>();
+    private final Map<Long, Livro> livros = new LinkedHashMap<>();
+    private final Set<UUID> identidades = new HashSet<>();
     private FuncionarioService funcionarioService;
+    private long proximoId = 1;
 
     public LivroService(FuncionarioService funcionarioService) {
         this.funcionarioService = funcionarioService;
@@ -17,7 +24,11 @@ public class LivroService {
             throw new Exception("Livro não pode ser nulo");
         }
 
-        if (livro.getTitulo() == null || livro.getTitulo().isEmpty()) {
+        if (livro.getId() != 0 || identidades.contains(livro.getIdentidadeCadastro())) {
+            throw new IllegalArgumentException("Livro já identificado");
+        }
+
+        if (livro.getTitulo() == null || livro.getTitulo().trim().isEmpty()) {
             throw new Exception("Título é obrigatório");
         }
 
@@ -29,30 +40,59 @@ public class LivroService {
             throw new Exception("Funcionário não encontrado");
         }
 
-        livros.put(livro.getTitulo(), livro);
+        long id = proximoId++;
+        Livro registro = livro.copia();
+        registro.setId(id);
+        livros.put(id, registro);
+        identidades.add(livro.getIdentidadeCadastro());
+        livro.setId(id);
         return true;
     }
 
     public Livro buscarPorTitulo(String titulo) throws Exception {
-        if (titulo == null || titulo.isEmpty()) {
+        List<Livro> encontrados = buscarTodosPorTitulo(titulo);
+        if (encontrados.size() > 1) {
+            throw new IllegalStateException("Título ambíguo; use o ID do exemplar");
+        }
+        return encontrados.isEmpty() ? null : encontrados.get(0);
+    }
+
+    public List<Livro> buscarTodosPorTitulo(String titulo) throws Exception {
+        if (titulo == null || titulo.trim().isEmpty()) {
             throw new Exception("Título não pode ser vazio");
         }
-
-        return livros.get(titulo);
+        List<Livro> encontrados = new ArrayList<>();
+        for (Livro livro : livros.values()) {
+            if (livro.getTitulo().equals(titulo)) {
+                encontrados.add(livro.copia());
+            }
+        }
+        return encontrados;
     }
 
     public boolean atualizarEstado(String titulo, String novoEstado) throws Exception {
-        if (titulo == null || titulo.isEmpty()) {
-            throw new Exception("Título não pode ser vazio");
-        }
-
-        Livro livro = livros.get(titulo);
+        Livro livro = buscarPorTitulo(titulo);
         if (livro == null) {
             throw new Exception("Livro não encontrado");
         }
+        return atualizarEstado(livro.getId(), novoEstado);
+    }
 
-        livro.setEstado(novoEstado);
+    public boolean atualizarEstado(long id, String novoEstado) throws Exception {
+        Livro registro = livros.get(id);
+        if (registro == null) {
+            throw new Exception("Livro não encontrado");
+        }
+        if (novoEstado == null || novoEstado.trim().isEmpty()) {
+            throw new IllegalArgumentException("Estado é obrigatório");
+        }
+        registro.setEstado(novoEstado);
         return true;
+    }
+
+    public Livro buscarPorId(long id) {
+        Livro registro = livros.get(id);
+        return registro == null ? null : registro.copia();
     }
 
     public int getTotalLivros() {
@@ -61,5 +101,6 @@ public class LivroService {
 
     public void limpar() {
         livros.clear();
+        identidades.clear();
     }
 }

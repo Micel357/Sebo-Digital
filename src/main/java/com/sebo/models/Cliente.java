@@ -52,7 +52,7 @@ public class Cliente {
     public String toString() {
         return "Cliente{" +
                 "nome='" + nome + '\'' +
-                ", cpf='" + cpf + '\'' +
+                ", cpf='[REDACTED]'" +
                 ", email='" + email + '\'' +
                 ", telefone='" + telefone + '\'' +
                 '}';

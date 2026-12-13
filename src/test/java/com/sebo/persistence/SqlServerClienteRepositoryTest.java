@@ -37,12 +37,12 @@ class SqlServerClienteRepositoryTest {
 
     @Test
     void insertsClienteWithPreparedStatementParameters() throws SQLException {
-        Cliente cliente = new Cliente("João Silva", "12345678901", "joao@example.com", "81900000000");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "joao@example.com", "81900000000");
         when(statement.executeUpdate()).thenReturn(1);
 
-        repository.inserir("12345678901", cliente);
+        repository.inserir("12345678909", cliente);
 
-        verify(statement).setString(1, "12345678901");
+        verify(statement).setString(1, "12345678909");
         verify(statement).setString(2, "João Silva");
         verify(statement).setString(3, "joao@example.com");
         verify(statement).setString(4, "81900000000");
@@ -57,43 +57,43 @@ class SqlServerClienteRepositoryTest {
         when(statement.executeQuery()).thenReturn(resultSet);
         when(resultSet.next()).thenReturn(true);
         when(resultSet.getString("nome")).thenReturn("João Silva");
-        when(resultSet.getString("cpf")).thenReturn("12345678901");
+        when(resultSet.getString("cpf")).thenReturn("12345678909");
         when(resultSet.getString("email")).thenReturn("joao@example.com");
         when(resultSet.getString("telefone")).thenReturn("81900000000");
 
-        Cliente cliente = repository.buscarPorCpf("12345678901");
+        Cliente cliente = repository.buscarPorCpf("12345678909");
 
         assertEquals("João Silva", cliente.getNome());
-        assertEquals("12345678901", cliente.getCpf());
-        verify(statement).setString(1, "12345678901");
+        assertEquals("12345678909", cliente.getCpf());
+        verify(statement).setString(1, "12345678909");
         verify(resultSet).close();
         verify(statement).close();
         verify(connection).close();
 
         when(connectionFactory.openConnection()).thenReturn(connection);
         when(resultSet.next()).thenReturn(false);
-        assertNull(repository.buscarPorCpf("00000000000"));
+        assertNull(repository.buscarPorCpf("00000000191"));
     }
 
     @Test
     void updatesAndRemovesByNormalizedCpf() throws SQLException {
         when(statement.executeUpdate()).thenReturn(1);
-        Cliente cliente = new Cliente("João Silva", "12345678901", "novo@example.com", "81900000000");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "novo@example.com", "81900000000");
 
-        assertTrue(repository.atualizar("12345678901", cliente));
-        verify(statement).setString(4, "12345678901");
+        assertTrue(repository.atualizar("12345678909", cliente));
+        verify(statement).setString(4, "12345678909");
 
-        assertTrue(repository.remover("12345678901"));
-        verify(statement).setString(1, "12345678901");
+        assertTrue(repository.remover("12345678909"));
+        verify(statement).setString(1, "12345678909");
     }
 
     @Test
     void reportsDuplicateCpfAndWrapsDatabaseFailures() throws SQLException {
         when(statement.executeUpdate()).thenThrow(new SQLException("duplicate", "23000", 2627));
-        Cliente cliente = new Cliente("João Silva", "12345678901", "joao@example.com", "81900000000");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "joao@example.com", "81900000000");
 
         assertThrows(ClienteDuplicadoException.class,
-                () -> repository.inserir("12345678901", cliente));
+                () -> repository.inserir("12345678909", cliente));
 
         when(connectionFactory.openConnection()).thenThrow(new SQLException("offline"));
         assertThrows(PersistenceException.class, () -> repository.contar());
@@ -102,7 +102,7 @@ class SqlServerClienteRepositoryTest {
     @Test
     void returnsCountAndFalseWhenDeleteAffectsNoRows() throws SQLException {
         when(statement.executeUpdate()).thenReturn(0);
-        assertFalse(repository.remover("00000000000"));
+        assertFalse(repository.remover("00000000191"));
 
         ResultSet resultSet = mock(ResultSet.class);
         when(statement.executeQuery()).thenReturn(resultSet);

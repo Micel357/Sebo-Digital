@@ -41,7 +41,7 @@ class IntegracaoServiceTest {
 
         Compra historico = compraService.obterRelatorioCompra("529.982.247-25", "Dom Casmurro");
         assertNotNull(historico);
-        assertEquals("PAGA", historico.getStatus());
+        assertEquals("PENDENTE", historico.getStatus());
         assertEquals(1, compraService.buscarCompraPorCPF("52998224725").size());
     }
 
@@ -70,7 +70,7 @@ class IntegracaoServiceTest {
 
     @Test
     void compraDeClienteInexistenteNaoEArmazenada() {
-        Compra compra = new Compra("12345678901", "Dom Casmurro", 1, 30.00,
+        Compra compra = new Compra("12345678909", "Dom Casmurro", 1, 30.00,
                 "Dinheiro", LocalDateTime.now(), "PENDENTE");
 
         Exception erro = assertThrows(Exception.class, () -> compraService.adicionarCompra(compra));

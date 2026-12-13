@@ -1,10 +1,13 @@
 package com.sebo.models;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 public class Compra {
+    private UUID identidadeRegistro = UUID.randomUUID();
     private String cpfCliente;
     private String tituloLivro;
+    private long idLivro;
     private int quantidade;
     private double valorTotal;
     private String formaPagamento;
@@ -35,6 +38,14 @@ public class Compra {
 
     public String getTituloLivro() {
         return tituloLivro;
+    }
+
+    public long getIdLivro() {
+        return idLivro;
+    }
+
+    public void setIdLivro(long idLivro) {
+        this.idLivro = idLivro;
     }
 
     public void setTituloLivro(String tituloLivro) {
@@ -81,10 +92,23 @@ public class Compra {
         this.status = status;
     }
 
+    /** Identidade imutável desta compra, preservada nas cópias para consulta. */
+    public UUID getIdentidadeRegistro() {
+        return identidadeRegistro;
+    }
+
+    public Compra copia() {
+        Compra copia = new Compra(cpfCliente, tituloLivro, quantidade, valorTotal,
+                formaPagamento, dataHora, status);
+        copia.identidadeRegistro = identidadeRegistro;
+        copia.idLivro = idLivro;
+        return copia;
+    }
+
     @Override
     public String toString() {
         return "Compra{" +
-                "cpfCliente='" + cpfCliente + '\'' +
+                "cpfCliente='[REDACTED]'" +
                 ", tituloLivro='" + tituloLivro + '\'' +
                 ", quantidade=" + quantidade +
                 ", valorTotal=" + valorTotal +

@@ -36,7 +36,7 @@ public class ClienteService {
         }
 
         if (!ValidadorCPF.validarCPF(cliente.getCpf())) {
-            throw new Exception("O CPF deve conter exatamente 11 dígitos");
+            throw new Exception("CPF inválido: use 11 dígitos ASCII ou a máscara XXX.XXX.XXX-XX com dígitos verificadores válidos");
         }
 
         String cpfNormalizado = ValidadorCPF.normalizarCPF(cliente.getCpf());

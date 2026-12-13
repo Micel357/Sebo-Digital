@@ -17,13 +17,13 @@ public class ClienteServiceTest {
     // Cenário 1: Cadastro de novo cliente com sucesso (Todos os campos)
     @Test
     public void testCenario1_CadastroClienteComSucesso() throws Exception {
-        Cliente cliente = new Cliente("João Silva", "12345678901", "joao.silva@email.com", "81998765432");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "joao.silva@email.com", "81998765432");
         
         boolean resultado = clienteService.cadastrarCliente(cliente);
         
         assertTrue("Cliente deve ser cadastrado com sucesso", resultado);
-        assertNotNull("Cliente deve ser encontrado", clienteService.buscarPorCPF("12345678901"));
-        assertEquals("Nome deve ser João Silva", "João Silva", clienteService.buscarPorCPF("12345678901").getNome());
+        assertNotNull("Cliente deve ser encontrado", clienteService.buscarPorCPF("12345678909"));
+        assertEquals("Nome deve ser João Silva", "João Silva", clienteService.buscarPorCPF("12345678909").getNome());
     }
 
     // Cenário 2: Cadastro de cliente sem telefone (Campo opcional com valor padrão)
@@ -42,8 +42,8 @@ public class ClienteServiceTest {
     // Cenário 3: Tentativa de cadastro de cliente com CPF duplicado
     @Test
     public void testCenario3_CadastroComCPFDuplicado() throws Exception {
-        Cliente cliente1 = new Cliente("João Silva", "12345678901", "joao@email.com", "81999999999");
-        Cliente cliente2 = new Cliente("Ana Costa", "12345678901", "ana@email.com", "81988888888");
+        Cliente cliente1 = new Cliente("João Silva", "12345678909", "joao@email.com", "81999999999");
+        Cliente cliente2 = new Cliente("Ana Costa", "12345678909", "ana@email.com", "81988888888");
         
         clienteService.cadastrarCliente(cliente1);
         
@@ -58,7 +58,7 @@ public class ClienteServiceTest {
     // Cenário 4: Tentativa de cadastro com campos obrigatórios faltando
     @Test
     public void testCenario4_CadastroComCamposObrigatoriosFaltando() throws Exception {
-        Cliente cliente = new Cliente(null, "12345678901", "email@email.com", "81999999999");
+        Cliente cliente = new Cliente(null, "12345678909", "email@email.com", "81999999999");
         
         try {
             clienteService.cadastrarCliente(cliente);
@@ -75,7 +75,7 @@ public class ClienteServiceTest {
             assertEquals("CPF é obrigatório", "CPF é obrigatório", e.getMessage());
         }
 
-        Cliente cliente3 = new Cliente("João Silva", "12345678901", null, "81999999999");
+        Cliente cliente3 = new Cliente("João Silva", "12345678909", null, "81999999999");
         try {
             clienteService.cadastrarCliente(cliente3);
             fail("Deve lançar exceção para email faltando");
@@ -93,17 +93,19 @@ public class ClienteServiceTest {
             clienteService.cadastrarCliente(cliente);
             fail("Deve lançar exceção para CPF com formato inválido");
         } catch (Exception e) {
-            assertEquals("O CPF deve conter exatamente 11 dígitos", "O CPF deve conter exatamente 11 dígitos", e.getMessage());
+            assertEquals("mensagem informa o formato e os dígitos verificadores esperados",
+                    "CPF inválido: use 11 dígitos ASCII ou a máscara XXX.XXX.XXX-XX com dígitos verificadores válidos",
+                    e.getMessage());
         }
     }
 
     // Cenário 6: Buscar cliente por CPF (Cliente existente)
     @Test
     public void testCenario6_BuscarClientePorCPFExistente() throws Exception {
-        Cliente cliente = new Cliente("Carlos Souza", "45678912301", "carlos@email.com", "81987654321");
+        Cliente cliente = new Cliente("Carlos Souza", "45678912364", "carlos@email.com", "81987654321");
         clienteService.cadastrarCliente(cliente);
         
-        Cliente encontrado = clienteService.buscarPorCPF("45678912301");
+        Cliente encontrado = clienteService.buscarPorCPF("45678912364");
         
         assertNotNull("Cliente deve ser encontrado", encontrado);
         assertEquals("Nome deve ser Carlos Souza", "Carlos Souza", encontrado.getNome());
@@ -112,7 +114,7 @@ public class ClienteServiceTest {
     // Cenário 7: Buscar cliente por CPF (Cliente inexistente)
     @Test
     public void testCenario7_BuscarClientePorCPFInexistente() throws Exception {
-        Cliente encontrado = clienteService.buscarPorCPF("00000000000");
+        Cliente encontrado = clienteService.buscarPorCPF("00000000191");
         
         assertNull("Cliente não deve ser encontrado", encontrado);
     }
@@ -120,29 +122,29 @@ public class ClienteServiceTest {
     // Cenário 8: Atualizar dados de um cliente
     @Test
     public void testCenario8_AtualizarDadosCliente() throws Exception {
-        Cliente cliente = new Cliente("João Silva", "12345678901", "joao@email.com", "81999999999");
+        Cliente cliente = new Cliente("João Silva", "12345678909", "joao@email.com", "81999999999");
         clienteService.cadastrarCliente(cliente);
         
         Cliente clienteAtualizado = new Cliente();
         clienteAtualizado.setEmail("joao.novo@email.com");
         
-        boolean resultado = clienteService.atualizarCliente("12345678901", clienteAtualizado);
+        boolean resultado = clienteService.atualizarCliente("12345678909", clienteAtualizado);
         
         assertTrue("Atualização deve ser bem-sucedida", resultado);
-        Cliente buscado = clienteService.buscarPorCPF("12345678901");
+        Cliente buscado = clienteService.buscarPorCPF("12345678909");
         assertEquals("E-mail deve ser atualizado", "joao.novo@email.com", buscado.getEmail());
     }
 
     // Cenário 9: Remover um cliente
     @Test
     public void testCenario9_RemoverCliente() throws Exception {
-        Cliente cliente = new Cliente("Pedro Henrique", "78945612308", "pedro@email.com", "81988888888");
+        Cliente cliente = new Cliente("Pedro Henrique", "78945612319", "pedro@email.com", "81988888888");
         clienteService.cadastrarCliente(cliente);
         
-        boolean resultado = clienteService.removerCliente("78945612308");
+        boolean resultado = clienteService.removerCliente("78945612319");
         
         assertTrue("Remoção deve ser bem-sucedida", resultado);
-        Cliente buscado = clienteService.buscarPorCPF("78945612308");
+        Cliente buscado = clienteService.buscarPorCPF("78945612319");
         assertNull("Cliente não deve mais existir", buscado);
     }
 }

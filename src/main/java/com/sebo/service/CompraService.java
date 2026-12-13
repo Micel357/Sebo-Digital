@@ -1,13 +1,23 @@
 package com.sebo.service;
 
 import com.sebo.models.Compra;
+import com.sebo.models.Livro;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
 public class CompraService {
     private List<Compra> compras = new ArrayList<>();
+    // Somente compras cadastradas ocupam o mapa; consultas devolvem cópias com o mesmo ID.
+    private final Map<UUID, Compra> registros = new HashMap<>();
+    private final Set<Long> exemplaresVendidos = new HashSet<>();
+    private final Set<Long> exemplaresEmConfirmacao = new HashSet<>();
     private ClienteService clienteService;
     private LivroService livroService;
 
@@ -16,9 +26,12 @@ public class CompraService {
         this.livroService = livroService;
     }
 
-    public boolean adicionarCompra(Compra compra) throws Exception {
+    public synchronized boolean adicionarCompra(Compra compra) throws Exception {
         if (compra == null) {
             throw new Exception("Compra não pode ser nula");
+        }
+        if (registros.containsKey(compra.getIdentidadeRegistro())) {
+            throw new IllegalArgumentException("Compra já registrada");
         }
 
         // Verifica se cliente existe
@@ -26,17 +39,107 @@ public class CompraService {
             throw new Exception("Cliente não cadastrado");
         }
 
-        // Verifica se livro existe
-        if (livroService.buscarPorTitulo(compra.getTituloLivro()) == null) {
+        if (compra.getIdLivro() < 0) {
+            throw new IllegalArgumentException("ID do exemplar inválido");
+        }
+        Livro exemplar = compra.getIdLivro() > 0
+                ? livroService.buscarPorId(compra.getIdLivro())
+                : livroService.buscarPorTitulo(compra.getTituloLivro());
+        if (exemplar == null) {
             throw new Exception("Livro não encontrado");
         }
+        if (exemplaresVendidos.contains(exemplar.getId())) {
+            throw new IllegalStateException("Exemplar já vendido");
+        }
+        if (compra.getTituloLivro() != null && !compra.getTituloLivro().equals(exemplar.getTitulo())) {
+            throw new IllegalArgumentException("Título não corresponde ao exemplar");
+        }
 
-        compra.setStatus("PAGA");
-        compras.add(compra);
+        if (compra.getQuantidade() != 1) {
+            throw new IllegalArgumentException("Cada compra de exemplar deve ter quantidade 1");
+        }
+        if (!Double.isFinite(compra.getValorTotal())
+                || BigDecimal.valueOf(compra.getValorTotal()).compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Valor total deve ser positivo e finito");
+        }
+        BigDecimal totalCentavos = BigDecimal.valueOf(compra.getValorTotal())
+                .setScale(2, RoundingMode.HALF_UP);
+        if (totalCentavos.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Valor total deve ser ao menos um centavo");
+        }
+        String meio = normalizarMeio(compra.getFormaPagamento());
+        if (meio.isEmpty()) {
+            throw new IllegalArgumentException("Forma de pagamento é obrigatória");
+        }
+
+        Compra registro = compra.copia();
+        registro.setCpfCliente(ValidadorCPF.normalizarCPF(compra.getCpfCliente()));
+        registro.setIdLivro(exemplar.getId());
+        registro.setTituloLivro(exemplar.getTitulo());
+        registro.setValorTotal(totalCentavos.doubleValue());
+        registro.setFormaPagamento(meio);
+        registro.setStatus("PENDENTE");
+        compra.setStatus("PENDENTE");
+        compra.setFormaPagamento(meio);
+        compra.setIdLivro(exemplar.getId());
+        compras.add(registro);
+        registros.put(compra.getIdentidadeRegistro(), registro);
         return true;
     }
 
-    public List<Compra> buscarCompraPorCPF(String cpf) throws Exception {
+    public synchronized boolean confirmarPagamento(Compra compra, EstrategiaPagamento estrategia) {
+        UUID idCompra = compra == null ? null : compra.getIdentidadeRegistro();
+        Compra registro = idCompra == null ? null : registros.get(idCompra);
+        if (registro == null) {
+            throw new IllegalArgumentException("Compra não registrada");
+        }
+        if (estrategia == null) {
+            throw new IllegalArgumentException("Estratégia de pagamento é obrigatória");
+        }
+        if (!"PENDENTE".equals(registro.getStatus())) {
+            throw new IllegalStateException("Compra não está pendente");
+        }
+        long idLivro = registro.getIdLivro();
+        if (exemplaresVendidos.contains(idLivro)) {
+            throw new IllegalStateException("Exemplar já vendido");
+        }
+        if (!exemplaresEmConfirmacao.add(idLivro)) {
+            throw new IllegalStateException("Confirmação do exemplar já está em andamento");
+        }
+        try {
+            String formaPagamento = normalizarMeio(estrategia.getFormaPagamento());
+            if (!registroAtualEPendente(idCompra, registro)) {
+                throw new IllegalStateException("Compra deixou de estar registrada e pendente durante a seleção da estratégia");
+            }
+            if (!normalizarMeio(registro.getFormaPagamento()).equalsIgnoreCase(formaPagamento)) {
+                throw new IllegalArgumentException("Estratégia não corresponde à forma de pagamento");
+            }
+            boolean aprovado = estrategia.confirmar(BigDecimal.valueOf(registro.getValorTotal()));
+            if (!registroAtualEPendente(idCompra, registro)) {
+                throw new IllegalStateException("Compra deixou de estar registrada e pendente durante a confirmação");
+            }
+            if (aprovado) {
+                if (exemplaresVendidos.contains(idLivro)) {
+                    throw new IllegalStateException("Exemplar já vendido");
+                }
+                registro.setStatus("PAGA");
+                exemplaresVendidos.add(idLivro);
+            }
+            return aprovado;
+        } finally {
+            exemplaresEmConfirmacao.remove(idLivro);
+        }
+    }
+
+    private boolean registroAtualEPendente(UUID idCompra, Compra registro) {
+        return registros.get(idCompra) == registro && "PENDENTE".equals(registro.getStatus());
+    }
+
+    private static String normalizarMeio(String meio) {
+        return meio == null ? "" : meio.trim();
+    }
+
+    public synchronized List<Compra> buscarCompraPorCPF(String cpf) throws Exception {
         if (cpf == null || cpf.isEmpty()) {
             throw new Exception("CPF não pode ser vazio");
         }
@@ -46,30 +149,43 @@ public class CompraService {
 
         for (Compra compra : compras) {
             if (ValidadorCPF.normalizarCPF(compra.getCpfCliente()).equals(cpfNormalizado)) {
-                resultado.add(compra);
+                resultado.add(compra.copia());
             }
         }
 
         return resultado;
     }
 
-    public Compra obterRelatorioCompra(String cpf, String tituloLivro) throws Exception {
-        List<Compra> comprasCliente = buscarCompraPorCPF(cpf);
-
-        for (Compra compra : comprasCliente) {
-            if (compra.getTituloLivro().equals(tituloLivro)) {
-                return compra;
+    public synchronized Compra obterRelatorioCompra(String cpf, String tituloLivro) throws Exception {
+        if (cpf == null || cpf.isEmpty()) {
+            throw new Exception("CPF não pode ser vazio");
+        }
+        String cpfNormalizado = ValidadorCPF.normalizarCPF(cpf);
+        Compra encontrado = null;
+        for (Compra compra : compras) {
+            if (ValidadorCPF.normalizarCPF(compra.getCpfCliente()).equals(cpfNormalizado)
+                    && compra.getTituloLivro().equals(tituloLivro)) {
+                if (encontrado != null) {
+                    throw new IllegalStateException("Relatório ambíguo; use o ID da compra");
+                }
+                encontrado = compra;
             }
         }
 
-        return null;
+        return encontrado == null ? null : encontrado.copia();
     }
 
-    public int getTotalCompras() {
+    public synchronized Compra obterRelatorioCompra(UUID idCompra) {
+        Compra registro = registros.get(idCompra);
+        return registro == null ? null : registro.copia();
+    }
+
+    public synchronized int getTotalCompras() {
         return compras.size();
     }
 
-    public void limpar() {
+    public synchronized void limpar() {
         compras.clear();
+        registros.clear();
     }
 }
