@@ -34,6 +34,8 @@ A [issue #13](https://github.com/Micel357/Sebo-Digital/issues/13) registra que `
 
 O cadastro atribui um código ao funcionário e um ID a cada exemplar de livro; títulos iguais podem coexistir. `buscarPorTitulo` e `atualizarEstado(String, ...)` só funcionam quando o título identifica um exemplar único. Para títulos repetidos, use `buscarTodosPorTitulo`, `buscarPorId` e `atualizarEstado(long, ...)`. Uma compra representa **um exemplar e uma unidade**: informe `Compra.idLivro` quando o título for ambíguo. O relatório por CPF/título também exige resultado único; use `obterRelatorioCompra(UUID idCompra)` para selecionar uma compra específica. Os serviços de funcionário, livro e compra guardam cópias próprias, e suas consultas devolvem cópias. `limpar()` remove o cadastro em memória, mas não reutiliza códigos ou IDs na instância do serviço. Compras já registradas preservam o título e o ID do exemplar mesmo depois da limpeza do acervo; não há persistência desses dados além da memória.
 
+Somente uma compra pode ser confirmada por ID de exemplar na instância de `CompraService`. Recusa ou erro da estratégia mantém a compra pendente; depois da primeira aprovação, a estratégia de outra compra do mesmo exemplar nem é chamada. O controle de venda persiste mesmo após `CompraService.limpar()` nesta instância. O valor total é informado na compra e validado em centavos; `Livro` ainda não possui preço autoritativo, portanto este fluxo **não verifica o preço do exemplar**.
+
 ## SQL Server
 
 Antes de usar a validação de CPF da issue #12 com dados legados, consulte os CPFs de `dbo.Clientes` em ambiente autorizado e passe cada valor por `ValidadorCPF.validarCPF`. Separe os inválidos para revisão manual; não os corrija removendo caracteres nem apague registros automaticamente. O contrato aceita somente 11 dígitos ASCII ou `000.000.000-00` com dígitos verificadores válidos. As buscas rejeitam entradas malformadas, e `toString` dos modelos omite o CPF integral.
@@ -67,6 +69,8 @@ mvn -Dsebo.sqlserver.integration=true -Dtest=SqlServerConnectionIntegrationTest 
 ```
 
 Sem a propriedade `sebo.sqlserver.integration=true`, o teste de conexão é ignorado. O smoke test exige o banco e a tabela já criados pelos scripts acima.
+
+Para testar **gravação e leitura reais** em SQL Server, crie um banco local, novo e vazio chamado `SeboDigitalTeste_<identificador-unico>` (mínimo de oito caracteres no identificador) e execute `database/sqlserver/001_create_clientes.sql` conectado a ele. Esse script cria a tabela de clientes; o script `000_create_database.sql` usa o nome fixo `SeboDigital` e não deve ser executado para o banco descartável. Configure `SEBO_DB_URL` para `jdbc:sqlserver://localhost:<porta>;databaseName=<nome-do-banco>;...`, mais `SEBO_DB_USER` e `SEBO_DB_PASSWORD` somente no ambiente local. Execute `mvn -Dsebo.sqlserver.roundtrip=true -Dsebo.sqlserver.disposableDatabase=<nome-do-banco> -Dtest=SqlServerClienteRoundTripIntegrationTest test`. O teste exige loopback, confere `DB_NAME()` e tabela vazia antes de escrever, cadastra cliente fictício pelo serviço, consulta CPF com e sem máscara, verifica duplicidade e remove somente o cliente criado. Ele fica desativado na suíte normal. Não use um banco com dados existentes.
 
 ## Estrutura
 
