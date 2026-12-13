@@ -1,38 +1,43 @@
 package com.sebo.caixavoz.voice;
 
 import com.sebo.caixavoz.despesa.DespesaComando;
-import com.sebo.caixavoz.despesa.DespesaRecibo;
-import com.sebo.caixavoz.despesa.DespesaUseCases;
-import com.sebo.caixavoz.despesa.IdempotencyConflictException;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.Optional;
 import org.springframework.ai.tool.annotation.Tool;
 
 public class RegisterExpenseTool {
-    private final DespesaUseCases useCases;
+    public record Proposta(String idempotencyKey, DespesaComando command) { }
+
     private final String idempotencyKey;
     private final DespesaComando validatedCommand;
-    private final AtomicReference<DespesaRecibo> persistedReceipt = new AtomicReference<>();
-    private final AtomicReference<RuntimeException> failure = new AtomicReference<>();
+    private boolean acceptingProposal = true;
+    private boolean proposalRequested;
 
-    public RegisterExpenseTool(DespesaUseCases useCases, String idempotencyKey,
-            DespesaComando validatedCommand) {
-        this.useCases = useCases;
+    public RegisterExpenseTool(String idempotencyKey, DespesaComando validatedCommand) {
         this.idempotencyKey = idempotencyKey;
         this.validatedCommand = validatedCommand;
     }
 
-    @Tool(description = "Registra uma despesa já validada pelo servidor. Não invente nem altere campos; execute esta ferramenta apenas para confirmar a gravação solicitada.")
-    public DespesaRecibo registrarDespesaValidada() {
-        try {
-            DespesaRecibo receipt = useCases.registrar(idempotencyKey, validatedCommand).recibo();
-            persistedReceipt.compareAndSet(null, receipt);
-            return receipt;
-        } catch (RuntimeException e) {
-            failure.compareAndSet(null, e);
-            throw e;
+    @Tool(description = "Solicita o registro da despesa validada pelo servidor. Esta ferramenta apenas captura uma proposta em memória; ela não grava nem confirma uma despesa.")
+    public synchronized String solicitarRegistroDespesa() {
+        if (!acceptingProposal) {
+            return "PROPOSTA_EXPIRADA; nenhuma despesa foi registrada por esta ferramenta.";
         }
+        proposalRequested = true;
+        return "PROPOSTA_CAPTURADA; o servidor ainda precisa confirmar e persistir a despesa.";
     }
 
-    public DespesaRecibo persistedReceipt() { return persistedReceipt.get(); }
-    public RuntimeException failure() { return failure.get(); }
+    /** Fecha a janela e entrega a proposta somente após retorno normal do assistente. */
+    public synchronized Optional<Proposta> confirmarAposRetornoNormal() {
+        acceptingProposal = false;
+        if (!proposalRequested) {
+            return Optional.empty();
+        }
+        return Optional.of(new Proposta(idempotencyKey, validatedCommand));
+    }
+
+    /** Fecha e descarta propostas após timeout, cancelamento ou erro do assistente. */
+    public synchronized void descartar() {
+        acceptingProposal = false;
+        proposalRequested = false;
+    }
 }

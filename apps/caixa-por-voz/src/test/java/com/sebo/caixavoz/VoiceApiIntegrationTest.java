@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +49,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        properties = "caixa.voice.timeout-seconds=1")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Import(VoiceApiIntegrationTest.FakeAdaptersConfiguration.class)
@@ -163,6 +166,57 @@ class VoiceApiIntegrationTest {
     }
 
     @Test
+    void repeticaoDaToolNaMesmaChamadaGeraUmaGravacao() throws Exception {
+        fakes.repeatToolProposal.set(true);
+
+        MvcResult result = postVoice(UUID.randomUUID().toString(), wav(), "audio/wav");
+
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals(2, fakes.toolCalls.get());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void timeoutDescartaPropostaTardiaEReenvioComMesmaChavePersisteUmaVez() throws Exception {
+        String key = UUID.randomUUID().toString();
+        fakes.ignoreAssistantInterruption.set(true);
+
+        MvcResult timeout = postVoice(key, wav(), "audio/wav");
+        assertEquals(502, timeout.getResponse().getStatus());
+        assertTrue(timeout.getResponse().getContentAsString().contains("ASSISTANT_FAILED"));
+        assertTrue(fakes.lateToolCallbackFinished.await(2, TimeUnit.SECONDS));
+        assertTrue(fakes.lateToolResponse.contains("PROPOSTA_EXPIRADA"));
+        assertEquals(0, repository.count());
+
+        fakes.ignoreAssistantInterruption.set(false);
+        MvcResult retry = postVoice(key, wav(), "audio/wav");
+        assertEquals(200, retry.getResponse().getStatus());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void corridaDePedidosDeVozComMesmaChaveRetornaUmReciboCanonico() {
+        String key = UUID.randomUUID().toString();
+        List<CompletableFuture<String>> calls = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            calls.add(CompletableFuture.supplyAsync(() -> {
+                try {
+                    MvcResult result = postVoice(key, wav(), "audio/wav");
+                    assertEquals(200, result.getResponse().getStatus());
+                    return objectMapper.readTree(result.getResponse().getContentAsString())
+                            .get("despesaId").asText();
+                } catch (Exception e) {
+                    throw new CompletionException(e);
+                }
+            }));
+        }
+
+        List<String> ids = calls.stream().map(CompletableFuture::join).toList();
+        assertEquals(1, ids.stream().distinct().count());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
     void multipartRealHttpEmLoopbackGravaEGetConfirmaORecibo() throws Exception {
         String boundary = "----caixa-" + UUID.randomUUID();
         byte[] audio = wav();
@@ -220,6 +274,24 @@ class VoiceApiIntegrationTest {
         assertTrue(transcriptionError.getResponse().getContentAsString().contains("TRANSCRIPTION_FAILED"));
         // A transcription exception has its own machine-readable API error and no persistence.
         assertEquals(0, repository.count());
+    }
+
+    @Test
+    void decimalPtBrVaiParaCentavosEValorPorExtensoPedeEsclarecimento() throws Exception {
+        fakes.transcription = "Gastei R$ 18,50 com embalagens";
+        JsonNode decimal = objectMapper.readTree(postVoice(UUID.randomUUID().toString(), wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("REGISTERED", decimal.get("status").asText());
+        assertEquals(1850, decimal.get("valorCentavos").asLong());
+        assertEquals(1, repository.count());
+
+        int toolCallsBeforeWords = fakes.toolCalls.get();
+        fakes.transcription = "Gastei dezoito reais com embalagens";
+        JsonNode writtenOutAmount = objectMapper.readTree(postVoice(UUID.randomUUID().toString(), wav(), "audio/wav")
+                .getResponse().getContentAsString());
+        assertEquals("NEEDS_CLARIFICATION", writtenOutAmount.get("status").asText());
+        assertEquals(toolCallsBeforeWords, fakes.toolCalls.get());
+        assertEquals(1, repository.count());
     }
 
     @Test
@@ -465,9 +537,13 @@ class VoiceApiIntegrationTest {
         volatile String transcription = VALID_EXPENSE;
         final AtomicBoolean transcriptionFailure = new AtomicBoolean();
         final AtomicBoolean synthesisFailure = new AtomicBoolean();
+        final AtomicBoolean ignoreAssistantInterruption = new AtomicBoolean();
+        final AtomicBoolean repeatToolProposal = new AtomicBoolean();
         final AtomicInteger transcriptionCalls = new AtomicInteger();
         final AtomicInteger toolCalls = new AtomicInteger();
         final AtomicInteger catalogToolCalls = new AtomicInteger();
+        volatile CountDownLatch lateToolCallbackFinished = new CountDownLatch(1);
+        volatile String lateToolResponse;
 
         @Override
         public String transcrever(byte[] audioWav) {
@@ -486,7 +562,26 @@ class VoiceApiIntegrationTest {
             Object tool = ferramentasPermitidas.get(0);
             if (tool instanceof RegisterExpenseTool expenseTool) {
                 toolCalls.incrementAndGet();
-                return expenseTool.registrarDespesaValidada().id().toString();
+                if (ignoreAssistantInterruption.get()) {
+                    try {
+                        new CountDownLatch(1).await();
+                    } catch (InterruptedException ignored) {
+                        try {
+                            Thread.sleep(150);
+                        } catch (InterruptedException alsoIgnored) {
+                            Thread.currentThread().interrupt();
+                        }
+                        lateToolResponse = expenseTool.solicitarRegistroDespesa();
+                        lateToolCallbackFinished.countDown();
+                        return lateToolResponse;
+                    }
+                }
+                String response = expenseTool.solicitarRegistroDespesa();
+                if (repeatToolProposal.get()) {
+                    response = expenseTool.solicitarRegistroDespesa();
+                    toolCalls.incrementAndGet();
+                }
+                return response;
             }
             if (tool instanceof CatalogoConsultaTool catalogTool) {
                 catalogToolCalls.incrementAndGet();
@@ -507,9 +602,13 @@ class VoiceApiIntegrationTest {
             transcription = VALID_EXPENSE;
             transcriptionFailure.set(false);
             synthesisFailure.set(false);
+            ignoreAssistantInterruption.set(false);
+            repeatToolProposal.set(false);
             transcriptionCalls.set(0);
             toolCalls.set(0);
             catalogToolCalls.set(0);
+            lateToolCallbackFinished = new CountDownLatch(1);
+            lateToolResponse = null;
         }
     }
 }

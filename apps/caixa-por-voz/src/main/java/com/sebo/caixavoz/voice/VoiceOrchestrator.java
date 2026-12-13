@@ -2,7 +2,6 @@ package com.sebo.caixavoz.voice;
 
 import com.sebo.caixavoz.despesa.DespesaRecibo;
 import com.sebo.caixavoz.despesa.DespesaUseCases;
-import com.sebo.caixavoz.despesa.IdempotencyConflictException;
 import com.sebo.caixavoz.despesa.IdempotencyKeys;
 import com.sebo.caixavoz.catalogo.CatalogoConsultaTool;
 import com.sebo.caixavoz.catalogo.CatalogoLivros;
@@ -68,27 +67,22 @@ public class VoiceOrchestrator {
                     "Não reconheci uma despesa com valor e categoria claros. Nenhuma despesa foi registrada.", null);
         }
 
-        RegisterExpenseTool tool = new RegisterExpenseTool(expenseUseCases, trustedKey, analysis.comando());
+        RegisterExpenseTool tool = new RegisterExpenseTool(trustedKey, analysis.comando());
         try {
             timedCalls.executar(VoiceStageException.Stage.ASSISTANT,
                     () -> assistant.responder(transcription, List.of(tool)));
-        } catch (VoiceStageException e) {
-            if (tool.failure() instanceof IdempotencyConflictException conflict) {
-                throw conflict;
-            }
-            if (tool.persistedReceipt() == null) {
-                throw e;
-            }
-        }
-        if (tool.failure() instanceof IdempotencyConflictException conflict) {
-            throw conflict;
+        } catch (RuntimeException failure) {
+            tool.descartar();
+            throw failure;
         }
 
-        DespesaRecibo receipt = tool.persistedReceipt();
-        if (receipt == null) {
+        Optional<RegisterExpenseTool.Proposta> proposal = tool.confirmarAposRetornoNormal();
+        if (proposal.isEmpty()) {
             return withSpeech("NOT_REGISTERED",
                     "Não confirmei o registro e não vou afirmar que foi salvo. Nenhuma nova despesa foi registrada.", null);
         }
+        RegisterExpenseTool.Proposta confirmed = proposal.get();
+        DespesaRecibo receipt = expenseUseCases.registrar(confirmed.idempotencyKey(), confirmed.command()).recibo();
         String text = "Despesa registrada: " + receipt.categoria().name() + ", "
                 + receipt.valorCentavos() + " centavos. Identificador: " + receipt.id() + ".";
         return withSpeech("REGISTERED", text, receipt);

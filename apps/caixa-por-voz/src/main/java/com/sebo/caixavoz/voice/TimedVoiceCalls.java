@@ -44,6 +44,7 @@ public class TimedVoiceCalls {
             future.cancel(true);
             throw new VoiceStageException(stage, e);
         } catch (InterruptedException e) {
+            future.cancel(true);
             Thread.currentThread().interrupt();
             throw new VoiceStageException(stage, e);
         } catch (ExecutionException e) {
