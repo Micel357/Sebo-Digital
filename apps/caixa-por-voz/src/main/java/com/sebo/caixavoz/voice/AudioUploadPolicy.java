@@ -37,12 +37,15 @@ public class AudioUploadPolicy {
         }
 
         long declaredRiffSize = unsignedInt(wav, 4);
-        if (declaredRiffSize + 8L > wav.length || declaredRiffSize < 36) {
+        if (declaredRiffSize + 8L != wav.length || declaredRiffSize < 36) {
             throw new AudioPayloadInvalidoException("Tamanho WAV inconsistente");
         }
 
         long bytesPerSecond = -1;
+        long blockAlign = -1;
         long dataLength = -1;
+        boolean formatSeen = false;
+        boolean dataSeen = false;
         int offset = 12;
         while (offset + 8 <= wav.length) {
             String chunk = ascii(wav, offset, 4);
@@ -51,28 +54,62 @@ public class AudioUploadPolicy {
             if (chunkData + chunkLength > wav.length) {
                 throw new AudioPayloadInvalidoException("Bloco WAV truncado");
             }
-            if (chunk.equals("fmt ") && chunkLength >= 16) {
-                bytesPerSecond = unsignedInt(wav, offset + 16);
+            if (chunk.equals("fmt ")) {
+                if (formatSeen || chunkLength < 16) {
+                    throw new AudioPayloadInvalidoException("Bloco de formato WAV ausente ou duplicado");
+                }
+                formatSeen = true;
+
+                int audioFormat = unsignedShort(wav, (int) chunkData);
+                long channels = unsignedShort(wav, (int) chunkData + 2);
+                long sampleRate = unsignedInt(wav, (int) chunkData + 4);
+                long declaredBytesPerSecond = unsignedInt(wav, (int) chunkData + 8);
+                long declaredBlockAlign = unsignedShort(wav, (int) chunkData + 12);
+                long bitsPerSample = unsignedShort(wav, (int) chunkData + 14);
+
+                if (audioFormat != 1) {
+                    throw new AudioPayloadInvalidoException("Formato aceito: WAV PCM sem compressão");
+                }
+                if (channels < 1 || channels > 2 || sampleRate < 8000 || sampleRate > 96000
+                        || (bitsPerSample != 8 && bitsPerSample != 16
+                                && bitsPerSample != 24 && bitsPerSample != 32)) {
+                    throw new AudioPayloadInvalidoException("Parâmetros PCM WAV não suportados");
+                }
+
+                blockAlign = channels * (bitsPerSample / 8);
+                bytesPerSecond = sampleRate * blockAlign;
+                if (declaredBlockAlign != blockAlign || declaredBytesPerSecond != bytesPerSecond) {
+                    throw new AudioPayloadInvalidoException("Metadados PCM WAV inconsistentes");
+                }
             } else if (chunk.equals("data")) {
+                if (!formatSeen || dataSeen) {
+                    throw new AudioPayloadInvalidoException("Bloco de áudio WAV ausente de formato ou duplicado");
+                }
+                dataSeen = true;
                 dataLength = chunkLength;
             }
             long next = chunkData + chunkLength + (chunkLength & 1L);
-            if (next > Integer.MAX_VALUE) {
-                break;
+            if (next > wav.length) {
+                throw new AudioPayloadInvalidoException("Bloco WAV truncado");
             }
             offset = (int) next;
         }
 
-        if (bytesPerSecond <= 0 || dataLength <= 0) {
-            throw new AudioPayloadInvalidoException("WAV deve conter formato e áudio");
+        if (!formatSeen || !dataSeen || bytesPerSecond <= 0 || blockAlign <= 0
+                || dataLength <= 0 || dataLength % blockAlign != 0) {
+            throw new AudioPayloadInvalidoException("WAV deve conter formato PCM e áudio alinhado");
         }
         if (dataLength > bytesPerSecond * maxDurationSeconds) {
-            throw new AudioPayloadInvalidoException("Áudio deve ter no máximo 60 segundos");
+            throw new AudioPayloadInvalidoException(
+                    "Áudio deve ter no máximo " + maxDurationSeconds + " segundos");
         }
     }
-
     private String ascii(byte[] bytes, int offset, int length) {
         return new String(bytes, offset, length, StandardCharsets.US_ASCII);
+    }
+
+    private int unsignedShort(byte[] bytes, int offset) {
+        return (bytes[offset] & 0xff) | ((bytes[offset + 1] & 0xff) << 8);
     }
 
     private long unsignedInt(byte[] bytes, int offset) {

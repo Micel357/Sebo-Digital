@@ -267,6 +267,28 @@ class VoiceApiIntegrationTest {
     }
 
     @Test
+    void rejeitaDuracaoSuperiorQuandoByteRateWavFoiInflado() throws Exception {
+        // PCM mono 8 kHz / 16-bit deveria ter 16.000 bytes/s; 61 s ocupa 976.000 bytes.
+        // O cabeçalho anuncia 32.000 bytes/s para tentar fazer esse áudio parecer ter 30,5 s.
+        byte[] forged = pcmWav(8000, 32_000, 976_000);
+        MvcResult result = postVoice(UUID.randomUUID().toString(), forged, "audio/wav");
+
+        assertEquals(0, fakes.transcriptionCalls.get());
+        assertEquals(422, result.getResponse().getStatus());
+        assertEquals(0, repository.count());
+    }
+
+    @Test
+    void rejeitaWavComFormatoQueNaoPermiteConferirDuracaoAntesDaTranscricao() throws Exception {
+        byte[] unsupported = wavWithHeader(3, 8000, 1, 32_000, 2, 16, 976_000);
+        MvcResult result = postVoice(UUID.randomUUID().toString(), unsupported, "audio/wav");
+
+        assertEquals(0, fakes.transcriptionCalls.get());
+        assertEquals(422, result.getResponse().getStatus());
+        assertEquals(0, repository.count());
+    }
+
+    @Test
     void catalogoRestEVoiceToolRetornamOsDoisExemplaresSemCamposExtras() throws Exception {
         MvcResult lookup = mvc.perform(get("/api/catalogo").param("titulo", "Dom Casmurro"))
                 .andExpect(status().isOk())
@@ -315,24 +337,32 @@ class VoiceApiIntegrationTest {
 
     private static byte[] wav() throws IOException {
         int dataLength = 32_000; // PCM mono, 8 kHz, 16-bit: 2 segundos.
+        return pcmWav(8000, 16000, dataLength);
+    }
+
+    private static byte[] pcmWav(int sampleRate, int declaredBytesPerSecond, int dataLength) throws IOException {
+        return wavWithHeader(1, sampleRate, 1, declaredBytesPerSecond, 2, 16, dataLength);
+    }
+
+    private static byte[] wavWithHeader(int audioFormat, int sampleRate, int channels,
+            int declaredBytesPerSecond, int blockAlign, int bitsPerSample, int dataLength) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(44 + dataLength);
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeBytes("RIFF");
         writeLittleInt(out, 36 + dataLength);
         out.writeBytes("WAVEfmt ");
         writeLittleInt(out, 16);
-        writeLittleShort(out, 1);
-        writeLittleShort(out, 1);
-        writeLittleInt(out, 8000);
-        writeLittleInt(out, 16000);
-        writeLittleShort(out, 2);
-        writeLittleShort(out, 16);
+        writeLittleShort(out, audioFormat);
+        writeLittleShort(out, channels);
+        writeLittleInt(out, sampleRate);
+        writeLittleInt(out, declaredBytesPerSecond);
+        writeLittleShort(out, blockAlign);
+        writeLittleShort(out, bitsPerSample);
         out.writeBytes("data");
         writeLittleInt(out, dataLength);
         out.write(new byte[dataLength]);
         return bytes.toByteArray();
     }
-
     private static void writeLittleInt(DataOutputStream out, int value) throws IOException {
         out.writeByte(value & 0xff);
         out.writeByte((value >>> 8) & 0xff);
