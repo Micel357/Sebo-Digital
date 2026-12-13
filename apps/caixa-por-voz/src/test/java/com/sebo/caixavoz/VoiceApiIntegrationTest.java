@@ -26,8 +26,13 @@ import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -441,11 +446,236 @@ class VoiceApiIntegrationTest {
         assertEquals(0, repository.count());
     }
 
+    @Test
+    void replayDeVozReaproveitaDespesaCriadaPeloRestComAmesmaChave() throws Exception {
+        String key = UUID.randomUUID().toString();
+        MvcResult rest = postExpenseWithDescription(key, "embalagens", "Embalagens", 1800);
+        assertEquals(201, rest.getResponse().getStatus());
+        JsonNode savedByRest = objectMapper.readTree(rest.getResponse().getContentAsString());
+        int chamadasChatAntesDoReplay = fakes.assistantCalls.get();
+
+        MvcResult voice = postVoice(key, wav(), "audio/wav");
+
+        assertEquals(200, voice.getResponse().getStatus());
+        JsonNode replayFromVoice = objectMapper.readTree(voice.getResponse().getContentAsString());
+        assertEquals("REGISTERED", replayFromVoice.get("status").asText());
+        assertEquals(savedByRest.get("id").asText(), replayFromVoice.get("despesaId").asText());
+        assertEquals(chamadasChatAntesDoReplay, fakes.assistantCalls.get());
+        assertEquals(0, fakes.toolCalls.get());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void restEvozConcorrentesComChaveIgualEComandosDiferentesGeramUmConflito() throws Exception {
+        String key = UUID.randomUUID().toString();
+        CountDownLatch prontos = new CountDownLatch(2);
+        CountDownLatch iniciar = new CountDownLatch(1);
+
+        CompletableFuture<MvcResult> restCall = CompletableFuture.supplyAsync(() -> {
+            aguardarInicio(prontos, iniciar);
+            try {
+                return postExpenseWithDescription(key, "frete", "Transporte", 2100);
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        });
+        CompletableFuture<MvcResult> voiceCall = CompletableFuture.supplyAsync(() -> {
+            aguardarInicio(prontos, iniciar);
+            try {
+                return postVoice(key, wav(), "audio/wav");
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        });
+
+        try {
+            assertTrue(prontos.await(5, TimeUnit.SECONDS), "As duas rotas devem estar prontas para iniciar");
+            iniciar.countDown();
+            MvcResult rest = restCall.join();
+            MvcResult voice = voiceCall.join();
+            int statusRest = rest.getResponse().getStatus();
+            int statusVoice = voice.getResponse().getStatus();
+            assertTrue(statusRest == 201 || statusRest == 409, "status REST inesperado: " + statusRest);
+            assertTrue(statusVoice == 200 || statusVoice == 409, "status de voz inesperado: " + statusVoice);
+            assertEquals(1, (statusRest == 409 ? 1 : 0) + (statusVoice == 409 ? 1 : 0));
+        } finally {
+            iniciar.countDown();
+        }
+
+        assertEquals(1, repository.count());
+        var registro = repository.findAll().get(0);
+        boolean venceuRest = registro.getDescription().equals("frete")
+                && registro.getAmountCents() == 2100;
+        boolean venceuVoz = registro.getDescription().equals("embalagens")
+                && registro.getAmountCents() == 1800;
+        assertTrue(venceuRest || venceuVoz, "o registro deve corresponder integralmente a um dos comandos");
+    }
+
+    @Test
+    void despesasIndependentesRegistradasEmParaleloMantemIdsECamposCorretos() throws Exception {
+        String chaveEmbalagens = UUID.randomUUID().toString();
+        String chaveTransporte = UUID.randomUUID().toString();
+        CountDownLatch prontos = new CountDownLatch(2);
+        CountDownLatch iniciar = new CountDownLatch(1);
+
+        CompletableFuture<MvcResult> embalagensCall = CompletableFuture.supplyAsync(() -> {
+            aguardarInicio(prontos, iniciar);
+            try {
+                return postExpenseWithDescription(chaveEmbalagens, "papel bolha", "Embalagens", 1800);
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        });
+        CompletableFuture<MvcResult> transporteCall = CompletableFuture.supplyAsync(() -> {
+            aguardarInicio(prontos, iniciar);
+            try {
+                return postExpenseWithDescription(chaveTransporte, "frete", "Transporte", 2300);
+            } catch (Exception e) {
+                throw new CompletionException(e);
+            }
+        });
+
+        try {
+            assertTrue(prontos.await(5, TimeUnit.SECONDS), "As duas rotas devem estar prontas para iniciar");
+            iniciar.countDown();
+            assertEquals(201, embalagensCall.join().getResponse().getStatus());
+            assertEquals(201, transporteCall.join().getResponse().getStatus());
+        } finally {
+            iniciar.countDown();
+        }
+
+        JsonNode all = objectMapper.readTree(mvc.perform(get("/api/despesas"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(2, all.size());
+        Map<String, String> dadosPorDescricao = new HashMap<>();
+        for (JsonNode item : all) {
+            dadosPorDescricao.put(item.get("descricao").asText(),
+                    item.get("categoria").asText() + ":" + item.get("valorCentavos").asLong());
+        }
+        assertEquals("EMBALAGENS:1800", dadosPorDescricao.get("papel bolha"));
+        assertEquals("TRANSPORTE:2300", dadosPorDescricao.get("frete"));
+        assertEquals(2, dadosPorDescricao.size());
+        assertEquals(2, repository.count());
+    }
+
+    @Test
+    void transcricaoComDoisValoresPedeEsclarecimentoSemChamarAssistente() throws Exception {
+        fakes.transcription = "Gastei R$ 18 e R$ 20 com embalagens";
+
+        MvcResult result = postVoice(UUID.randomUUID().toString(), wav(), "audio/wav");
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals("NEEDS_CLARIFICATION", response.get("status").asText());
+        assertEquals(0, fakes.assistantCalls.get());
+        assertEquals(0, fakes.toolCalls.get());
+        assertEquals(0, repository.count());
+    }
+
+    @Test
+    void catalogoSemCorrespondenciaRetornaListaVaziaPelaApi() throws Exception {
+        MvcResult result = mvc.perform(get("/api/catalogo").param("titulo", "Livro Fictício Ausente"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode exemplares = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertTrue(exemplares.isArray());
+        assertEquals(0, exemplares.size());
+        assertEquals(0, repository.count());
+    }
+
+    @Test
+    void dtoDeDespesaExpõeSomenteCamposDoContratoPublico() throws Exception {
+        MvcResult result = postExpenseWithDescription(
+                UUID.randomUUID().toString(), "papel bolha", "Embalagens", 1800);
+        assertEquals(201, result.getResponse().getStatus());
+        JsonNode response = objectMapper.readTree(result.getResponse().getContentAsString());
+
+        Set<String> campos = new HashSet<>();
+        campos.addAll(response.propertyNames());
+        assertEquals(Set.of("id", "descricao", "categoria", "valorCentavos", "registradaEm", "reaproveitada"),
+                campos);
+        assertFalse(response.has("requestKey"));
+        assertFalse(response.has("requestFingerprint"));
+        assertFalse(response.has("fingerprint"));
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void limitesMinimoEMaximoDeCentavosSaoInclusivos() throws Exception {
+        assertEquals(201, postExpenseWithDescription(
+                UUID.randomUUID().toString(), "um centavo", "Outros", 1).getResponse().getStatus());
+        assertEquals(201, postExpenseWithDescription(
+                UUID.randomUUID().toString(), "limite superior", "Outros", 5_000_000)
+                .getResponse().getStatus());
+
+        Set<Long> valores = new HashSet<>();
+        for (JsonNode item : objectMapper.readTree(mvc.perform(get("/api/despesas"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString())) {
+            valores.add(item.get("valorCentavos").asLong());
+        }
+        assertEquals(Set.of(1L, 5_000_000L), valores);
+        assertEquals(2, repository.count());
+    }
+
+    @Test
+    void descricaoAceitaLimiteExatoERejeitaUmCaractereAcima() throws Exception {
+        String limite = "x".repeat(180);
+        String excedente = "x".repeat(181);
+
+        assertEquals(201, postExpenseWithDescription(
+                UUID.randomUUID().toString(), limite, "Outros", 500).getResponse().getStatus());
+        MvcResult invalid = postExpenseWithDescription(
+                UUID.randomUUID().toString(), excedente, "Outros", 500);
+
+        assertEquals(422, invalid.getResponse().getStatus());
+        assertEquals("DADOS_INVALIDOS", objectMapper.readTree(invalid.getResponse().getContentAsString())
+                .get("codigo").asText());
+        assertEquals(1, repository.count());
+    }
+
+    @Test
+    void filtroDeCategoriaIsolaResultadosEListaOsMaisRecentesPrimeiro() throws Exception {
+        postExpenseWithDescription(UUID.randomUUID().toString(), "papel bolha", "Embalagens", 1800);
+        postExpenseWithDescription(UUID.randomUUID().toString(), "fitas", "Embalagens", 1900);
+        postExpenseWithDescription(UUID.randomUUID().toString(), "frete", "Transporte", 2100);
+
+        JsonNode embalagens = objectMapper.readTree(mvc.perform(get("/api/despesas")
+                .param("categoria", "embalagens"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        JsonNode todas = objectMapper.readTree(mvc.perform(get("/api/despesas"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+        assertEquals(2, embalagens.size());
+        assertEquals(3, todas.size());
+        assertEquals("EMBALAGENS", embalagens.get(0).get("categoria").asText());
+        assertEquals("EMBALAGENS", embalagens.get(1).get("categoria").asText());
+        Set<Long> valoresFiltrados = new HashSet<>();
+        for (JsonNode item : embalagens) {
+            valoresFiltrados.add(item.get("valorCentavos").asLong());
+        }
+        assertEquals(Set.of(1800L, 1900L), valoresFiltrados);
+        Instant primeiro = Instant.parse(embalagens.get(0).get("registradaEm").asText());
+        Instant segundo = Instant.parse(embalagens.get(1).get("registradaEm").asText());
+        assertFalse(primeiro.isBefore(segundo));
+        assertEquals(3, repository.count());
+    }
+
+    @Test
+    void categoriaDesconhecidaRetornaErroDeValidacaoEstavelSemGravar() throws Exception {
+        MvcResult result = mvc.perform(get("/api/despesas").param("categoria", "CategoriaInventada"))
+                .andReturn();
+
+        assertEquals(422, result.getResponse().getStatus());
+        JsonNode error = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertEquals("DADOS_INVALIDOS", error.get("codigo").asText());
+        assertEquals("Categoria não reconhecida", error.get("mensagem").asText());
+        assertEquals(0, repository.count());
+    }
+
     private MvcResult postExpense(String key, String category, long cents, int... expectedStatuses)
             throws Exception {
-        MvcResult result = mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
-                        .contentType(MediaType.APPLICATION_JSON).content(expenseJson(category, cents)))
-                .andReturn();
+        MvcResult result = postExpenseWithDescription(key, "caixas de papel", category, cents);
         boolean expected = false;
         for (int status : expectedStatuses) {
             expected |= result.getResponse().getStatus() == status;
@@ -454,14 +684,40 @@ class VoiceApiIntegrationTest {
         return result;
     }
 
+    private MvcResult postExpenseWithDescription(String key, String description, String category, long cents)
+            throws Exception {
+        return mvc.perform(post("/api/despesas").header("Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(expenseJson(description, category, cents)))
+                .andReturn();
+    }
+
     private MvcResult postVoice(String key, byte[] audio, String contentType) throws Exception {
         MockMultipartFile file = new MockMultipartFile("audio", "voice.wav", contentType, audio);
         return mvc.perform(multipart("/api/voz").file(file).header("Idempotency-Key", key)).andReturn();
     }
 
     private String expenseJson(String category, long cents) {
-        return "{\"descricao\":\"caixas de papel\",\"categoria\":\"" + category
+        return expenseJson("caixas de papel", category, cents);
+    }
+
+    private String expenseJson(String description, String category, long cents) {
+        String escapedDescription = description.replace("\\", "\\\\").replace("\"", "\\\"");
+        String escapedCategory = category.replace("\\", "\\\\").replace("\"", "\\\"");
+        return "{\"descricao\":\"" + escapedDescription + "\",\"categoria\":\"" + escapedCategory
                 + "\",\"valorCentavos\":" + cents + "}";
+    }
+
+    private void aguardarInicio(CountDownLatch prontos, CountDownLatch iniciar) {
+        prontos.countDown();
+        try {
+            if (!iniciar.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("A barreira de início expirou");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("A chamada concorrente foi interrompida", e);
+        }
     }
 
     private static byte[] wav() throws IOException {
