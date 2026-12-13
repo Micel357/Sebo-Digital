@@ -93,4 +93,4 @@ Para testar **gravação e leitura reais** em SQL Server, crie um banco local, n
 └── CHANGELOG.md
 ```
 
-A versão `1.1.0` está em desenvolvimento; a última [release publicada](https://github.com/Micel357/Sebo-Digital/releases) é `v1.0.0`. O histórico está no [CHANGELOG](CHANGELOG.md), e as [notas e verificações para v1.1.0](docs/release-v1.1.0-checklist.md) são apenas um rascunho local. A futura tag e a GitHub Release devem usar o commit final de `main` após revisão e CI.
+A versão do código é `1.1.0`, conforme o `pom.xml`. Esta release acadêmica usa pagamentos simulados com o total informado na compra, e as vendas ficam em memória. Consulte a página [Releases](https://github.com/Micel357/Sebo-Digital/releases) para confirmar a disponibilidade pública desta versão. O histórico está no [CHANGELOG](CHANGELOG.md), e as [notas e verificações da v1.1.0](docs/release-v1.1.0-checklist.md) registram o escopo e os critérios de publicação. A tag e a GitHub Release devem apontar para o commit final de `main` após revisão e CI.

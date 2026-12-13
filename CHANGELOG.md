@@ -2,7 +2,9 @@
 
 Mudanças notáveis do Sebo Digital são registradas aqui seguindo versionamento semântico. O histórico acadêmico da v1.0.0 permanece preservado.
 
-## [1.1.0] - em preparação (desde 2026-11-18; ainda não publicada)
+## [1.1.0]
+
+A versão do código é `1.1.0`, conforme o `pom.xml`. Consulte a página [Releases](https://github.com/Micel357/Sebo-Digital/releases) para confirmar a disponibilidade pública desta versão.
 
 ### Added
 - Cenário Cucumber em português para o cadastro de clientes existente.
