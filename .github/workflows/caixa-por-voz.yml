@@ -18,8 +18,6 @@ jobs:
     name: Build Caixa por Voz
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      MAVEN_REPO: ${{ runner.temp }}/sebo-m2-caixa-por-voz
 
     steps:
       - name: Check out pull request
@@ -37,7 +35,7 @@ jobs:
       - name: Compile and install core artifact in an isolated Maven repository
         run: >-
           mvn --batch-mode --no-transfer-progress
-          "-Dmaven.repo.local=$MAVEN_REPO"
+          "-Dmaven.repo.local=$RUNNER_TEMP/sebo-m2-caixa-por-voz"
           clean install -DskipTests
 
       - name: Set up Temurin 25 for Caixa por Voz
@@ -50,5 +48,5 @@ jobs:
         working-directory: apps/caixa-por-voz
         run: >-
           ./gradlew --no-daemon --console=plain
-          "-PseboMavenRepository=$MAVEN_REPO"
+          "-PseboMavenRepository=$RUNNER_TEMP/sebo-m2-caixa-por-voz"
           clean build
