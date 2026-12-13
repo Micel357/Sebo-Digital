@@ -1,6 +1,7 @@
 package com.sebo.service;
 
 import com.sebo.models.Compra;
+import com.sebo.models.Livro;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -34,13 +35,18 @@ public class CompraService {
             throw new Exception("Cliente não cadastrado");
         }
 
-        // Verifica se livro existe
-        if (livroService.buscarPorTitulo(compra.getTituloLivro()) == null) {
+        Livro exemplar = compra.getIdLivro() > 0
+                ? livroService.buscarPorId(compra.getIdLivro())
+                : livroService.buscarPorTitulo(compra.getTituloLivro());
+        if (exemplar == null) {
             throw new Exception("Livro não encontrado");
         }
+        if (compra.getTituloLivro() != null && !compra.getTituloLivro().equals(exemplar.getTitulo())) {
+            throw new IllegalArgumentException("Título não corresponde ao exemplar");
+        }
 
-        if (compra.getQuantidade() <= 0) {
-            throw new IllegalArgumentException("Quantidade deve ser positiva");
+        if (compra.getQuantidade() != 1) {
+            throw new IllegalArgumentException("Cada compra de exemplar deve ter quantidade 1");
         }
         if (!Double.isFinite(compra.getValorTotal())
                 || BigDecimal.valueOf(compra.getValorTotal()).compareTo(BigDecimal.ZERO) <= 0) {
@@ -57,11 +63,15 @@ public class CompraService {
         }
 
         Compra registro = compra.copia();
+        registro.setCpfCliente(ValidadorCPF.normalizarCPF(compra.getCpfCliente()));
+        registro.setIdLivro(exemplar.getId());
+        registro.setTituloLivro(exemplar.getTitulo());
         registro.setValorTotal(totalCentavos.doubleValue());
         registro.setFormaPagamento(meio);
         registro.setStatus("PENDENTE");
         compra.setStatus("PENDENTE");
         compra.setFormaPagamento(meio);
+        compra.setIdLivro(exemplar.getId());
         compras.add(registro);
         registros.put(compra.getIdentidadeRegistro(), registro);
         return true;
@@ -115,14 +125,23 @@ public class CompraService {
             throw new Exception("CPF não pode ser vazio");
         }
         String cpfNormalizado = ValidadorCPF.normalizarCPF(cpf);
+        Compra encontrado = null;
         for (Compra compra : compras) {
             if (ValidadorCPF.normalizarCPF(compra.getCpfCliente()).equals(cpfNormalizado)
                     && compra.getTituloLivro().equals(tituloLivro)) {
-                return compra.copia();
+                if (encontrado != null) {
+                    throw new IllegalStateException("Relatório ambíguo; use o ID da compra");
+                }
+                encontrado = compra;
             }
         }
 
-        return null;
+        return encontrado == null ? null : encontrado.copia();
+    }
+
+    public Compra obterRelatorioCompra(UUID idCompra) {
+        Compra registro = registros.get(idCompra);
+        return registro == null ? null : registro.copia();
     }
 
     public int getTotalCompras() {

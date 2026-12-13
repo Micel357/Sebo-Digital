@@ -1,6 +1,10 @@
 package com.sebo.models;
 
+import java.util.UUID;
+
 public class Livro {
+    private UUID identidadeCadastro = UUID.randomUUID();
+    private long id;
     private String titulo;
     private int ano;
     private String autor;
@@ -20,6 +24,25 @@ public class Livro {
 
     public String getTitulo() {
         return titulo;
+    }
+
+    public long getId() {
+        return id;
+    }
+
+    public UUID getIdentidadeCadastro() {
+        return identidadeCadastro;
+    }
+
+    public Livro copia() {
+        Livro copia = new Livro(titulo, ano, autor, estado, codigoFuncionario);
+        copia.id = id;
+        copia.identidadeCadastro = identidadeCadastro;
+        return copia;
+    }
+
+    public void setId(long id) {
+        this.id = id;
     }
 
     public void setTitulo(String titulo) {

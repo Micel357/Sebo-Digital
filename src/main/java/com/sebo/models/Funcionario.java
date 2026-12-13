@@ -1,6 +1,10 @@
 package com.sebo.models;
 
+import java.util.UUID;
+
 public class Funcionario {
+    private UUID identidadeCadastro = UUID.randomUUID();
+    private int codigo;
     private String nome;
     private String cpf;
     private String funcao;
@@ -16,6 +20,25 @@ public class Funcionario {
 
     public String getNome() {
         return nome;
+    }
+
+    public int getCodigo() {
+        return codigo;
+    }
+
+    public UUID getIdentidadeCadastro() {
+        return identidadeCadastro;
+    }
+
+    public Funcionario copia() {
+        Funcionario copia = new Funcionario(nome, cpf, funcao);
+        copia.codigo = codigo;
+        copia.identidadeCadastro = identidadeCadastro;
+        return copia;
+    }
+
+    public void setCodigo(int codigo) {
+        this.codigo = codigo;
     }
 
     public void setNome(String nome) {
