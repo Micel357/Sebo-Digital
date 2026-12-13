@@ -89,4 +89,4 @@ Sem a propriedade `sebo.sqlserver.integration=true`, o teste de conexão é igno
 └── CHANGELOG.md
 ```
 
-A versão preparada é `1.1.0`; o histórico de mudanças está no [CHANGELOG](CHANGELOG.md). Ao publicar a tag `v1.1.0` e a GitHub Release, use o commit validado desta versão.
+A versão `1.1.0` está em desenvolvimento; a última [release publicada](https://github.com/Micel357/Sebo-Digital/releases) é `v1.0.0`. O histórico está no [CHANGELOG](CHANGELOG.md), e as [notas e verificações para v1.1.0](docs/release-v1.1.0-checklist.md) são apenas um rascunho local. A futura tag e a GitHub Release devem usar o commit final de `main` após revisão e CI.
