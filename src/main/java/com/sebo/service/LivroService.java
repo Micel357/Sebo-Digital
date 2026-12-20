@@ -104,6 +104,15 @@ public class LivroService {
         return registro == null ? null : registro.copia();
     }
 
+    /** Snapshot do catálogo: alterações na lista ou nos livros não mudam o acervo. */
+    public synchronized List<Livro> listarExemplares() {
+        List<Livro> catalogo = new ArrayList<>();
+        for (Livro livro : livros.values()) {
+            catalogo.add(livro.copia());
+        }
+        return catalogo;
+    }
+
     public synchronized int getTotalLivros() {
         return livros.size();
     }
