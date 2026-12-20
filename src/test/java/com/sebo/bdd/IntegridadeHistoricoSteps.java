@@ -4,6 +4,7 @@ import com.sebo.models.Cliente;
 import com.sebo.models.Compra;
 import com.sebo.models.Funcionario;
 import com.sebo.models.Livro;
+import java.math.BigDecimal;
 import com.sebo.service.ClienteService;
 import com.sebo.service.CompraService;
 import com.sebo.service.FuncionarioService;
@@ -154,8 +155,8 @@ public class IntegridadeHistoricoSteps {
         funcionarios = new FuncionarioService();
         funcionarios.adicionarFuncionario(new Funcionario("Caio", "11144477735", "Atendente"));
         livros = new LivroService(funcionarios);
-        primeiroExemplar = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Bom", 1);
-        segundoExemplar = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Regular", 1);
+        primeiroExemplar = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Bom", 1, new BigDecimal("25.00"));
+        segundoExemplar = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Regular", 1, new BigDecimal("25.00"));
         livros.adicionarLivro(primeiroExemplar);
         livros.adicionarLivro(segundoExemplar);
         compras = new CompraService(clientes, livros);

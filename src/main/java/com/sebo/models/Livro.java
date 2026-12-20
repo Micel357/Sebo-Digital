@@ -1,5 +1,7 @@
 package com.sebo.models;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.UUID;
 
 public class Livro {
@@ -9,6 +11,7 @@ public class Livro {
     private int ano;
     private String autor;
     private String estado;
+    private BigDecimal preco;
     private int codigoFuncionario;
 
     public Livro() {
@@ -20,6 +23,26 @@ public class Livro {
         this.autor = autor;
         this.estado = estado;
         this.codigoFuncionario = codigoFuncionario;
+    }
+
+    public Livro(String titulo, int ano, String autor, String estado, int codigoFuncionario, BigDecimal preco) {
+        this(titulo, ano, autor, estado, codigoFuncionario);
+        setPreco(preco);
+    }
+
+    public BigDecimal getPreco() {
+        return preco;
+    }
+
+    public void setPreco(BigDecimal preco) {
+        if (preco == null || preco.signum() <= 0) {
+            throw new IllegalArgumentException("Preço deve ser positivo");
+        }
+        try {
+            this.preco = preco.setScale(2, RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException erro) {
+            throw new IllegalArgumentException("Preço deve ser expresso em centavos inteiros", erro);
+        }
     }
 
     public String getTitulo() {
@@ -37,6 +60,7 @@ public class Livro {
     public Livro copia() {
         Livro copia = new Livro(titulo, ano, autor, estado, codigoFuncionario);
         copia.id = id;
+        copia.preco = preco;
         copia.identidadeCadastro = identidadeCadastro;
         return copia;
     }

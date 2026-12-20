@@ -25,7 +25,7 @@ class PagamentoStrategyTest {
         livros = new LivroService(funcionarios);
         clientes.cadastrarCliente(new Cliente("Ana Souza", "52998224725", "ana@example.com", null));
         funcionarios.adicionarFuncionario(new Funcionario("Caio Lima", "11144477735", "Atendente"));
-        livros.adicionarLivro(new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Bom", 1));
+        livros.adicionarLivro(new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Bom", 1, new BigDecimal("25.00")));
         servico = new CompraService(clientes, livros);
     }
 
@@ -34,7 +34,7 @@ class PagamentoStrategyTest {
     }
 
     private Compra compraDeOutroExemplar(String meio) throws Exception {
-        Livro outro = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Regular", 1);
+        Livro outro = new Livro("O Cortiço", 1890, "Aluísio Azevedo", "Regular", 1, new BigDecimal("25.00"));
         livros.adicionarLivro(outro);
         Compra compra = compra(meio);
         compra.setIdLivro(outro.getId());
@@ -82,21 +82,9 @@ class PagamentoStrategyTest {
     void cadastroRejeitaEntradasInvalidasSemArmazenar() {
         Compra quantidade = compra("Pix");
         quantidade.setQuantidade(0);
-        Compra valor = compra("Pix");
-        valor.setValorTotal(Double.NaN);
-        Compra infinito = compra("Pix");
-        infinito.setValorTotal(Double.POSITIVE_INFINITY);
-        Compra zero = compra("Pix");
-        zero.setValorTotal(0);
-        Compra negativo = compra("Pix");
-        negativo.setValorTotal(-1);
         Compra meio = compra(" ");
         Compra meioNulo = compra(null);
         assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(quantidade));
-        assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(valor));
-        assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(infinito));
-        assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(zero));
-        assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(negativo));
         assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(meio));
         assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(meioNulo));
         assertEquals(0, servico.getTotalCompras());
@@ -206,15 +194,13 @@ class PagamentoStrategyTest {
     }
 
     @Test
-    void arredondaTotalParaCentavosAntesDeConfirmar() throws Exception {
+    void pagamentoUsaPrecoDoExemplarMesmoSeClienteInformaOutroTotal() throws Exception {
         Compra compra = compra("Dinheiro");
         compra.setValorTotal(0.10 + 0.20);
         servico.adicionarCompra(compra);
-        assertEquals(0.30, servico.buscarCompraPorCPF("52998224725").get(0).getValorTotal());
-        assertTrue(servico.confirmarPagamento(compra, new DinheiroSimulado(new BigDecimal("0.30"))));
-
-        Compra menorQueCentavo = compraDeOutroExemplar("Dinheiro");
-        menorQueCentavo.setValorTotal(0.001);
-        assertThrows(IllegalArgumentException.class, () -> servico.adicionarCompra(menorQueCentavo));
+        assertEquals(new BigDecimal("25.00"),
+                servico.buscarCompraPorCPF("52998224725").get(0).getValorTotalExato());
+        assertFalse(servico.confirmarPagamento(compra, new DinheiroSimulado(new BigDecimal("0.30"))));
+        assertTrue(servico.confirmarPagamento(compra, new DinheiroSimulado(new BigDecimal("25.00"))));
     }
 }
