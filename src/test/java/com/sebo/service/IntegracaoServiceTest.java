@@ -4,6 +4,7 @@ import com.sebo.models.Cliente;
 import com.sebo.models.Compra;
 import com.sebo.models.Funcionario;
 import com.sebo.models.Livro;
+import java.math.BigDecimal;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -29,7 +30,7 @@ class IntegracaoServiceTest {
         funcionarioService.adicionarFuncionario(
                 new Funcionario("Caio Lima", "11144477735", "Atendente"));
         livroService.adicionarLivro(
-                new Livro("Dom Casmurro", 1899, "Machado de Assis", "Bom", 1));
+                new Livro("Dom Casmurro", 1899, "Machado de Assis", "Bom", 1, new BigDecimal("30.00")));
     }
 
     @Test

@@ -36,7 +36,7 @@ class IdentidadeAcervoTest {
     }
 
     private Livro exemplar(String estado) {
-        return new Livro("O Cortiço", 1890, "Aluísio Azevedo", estado, atendente.getCodigo());
+        return new Livro("O Cortiço", 1890, "Aluísio Azevedo", estado, atendente.getCodigo(), new BigDecimal("25.00"));
     }
 
     private Compra compra(Livro livro) {

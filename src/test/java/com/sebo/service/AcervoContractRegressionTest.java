@@ -133,7 +133,7 @@ class AcervoContractRegressionTest {
     }
 
     private Livro adicionarExemplar(String titulo, String estado) throws Exception {
-        Livro livro = new Livro(titulo, 2020, "Autor Fictício", estado, 1);
+        Livro livro = new Livro(titulo, 2020, "Autor Fictício", estado, 1, new BigDecimal("25.00"));
         livros.adicionarLivro(livro);
         return livro;
     }
