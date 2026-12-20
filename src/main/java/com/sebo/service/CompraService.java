@@ -83,6 +83,15 @@ public class CompraService {
     }
 
     public synchronized boolean confirmarPagamento(Compra compra, EstrategiaPagamento estrategia) {
+        return "PAGA".equals(confirmarRegistro(compra, estrategia).getStatus());
+    }
+
+    /** Cópia do resultado desta tentativa, ainda sob o mesmo bloqueio da confirmação. */
+    public synchronized Compra confirmarPagamentoComSnapshot(Compra compra, EstrategiaPagamento estrategia) {
+        return confirmarRegistro(compra, estrategia).copia();
+    }
+
+    private Compra confirmarRegistro(Compra compra, EstrategiaPagamento estrategia) {
         UUID idCompra = compra == null ? null : compra.getIdentidadeRegistro();
         Compra registro = idCompra == null ? null : registros.get(idCompra);
         if (registro == null) {
@@ -120,7 +129,7 @@ public class CompraService {
                 registro.setStatus("PAGA");
                 exemplaresVendidos.add(idLivro);
             }
-            return aprovado;
+            return registro;
         } finally {
             exemplaresEmConfirmacao.remove(idLivro);
         }
