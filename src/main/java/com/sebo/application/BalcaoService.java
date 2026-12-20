@@ -87,8 +87,8 @@ public final class BalcaoService {
     }
 
     private Venda confirmar(UUID idVenda, EstrategiaPagamento estrategia) {
-        compras.confirmarPagamento(exigirCompra(idVenda), estrategia);
-        return consultarVenda(idVenda);
+        return new Venda(compras.confirmarPagamentoComSnapshot(exigirCompra(idVenda), estrategia));
+        
     }
 
     public Venda cancelarVenda(UUID idVenda) {
