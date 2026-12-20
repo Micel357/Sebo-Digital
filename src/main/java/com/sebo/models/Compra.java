@@ -1,5 +1,6 @@
 package com.sebo.models;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -9,7 +10,7 @@ public class Compra {
     private String tituloLivro;
     private long idLivro;
     private int quantidade;
-    private double valorTotal;
+    private BigDecimal valorTotal;
     private String formaPagamento;
     private LocalDateTime dataHora;
     private String status;
@@ -17,15 +18,27 @@ public class Compra {
     public Compra() {
     }
 
-    public Compra(String cpfCliente, String tituloLivro, int quantidade, double valorTotal, 
+    /** Compatibilidade com chamadas antigas. O valor informado não é o preço da venda. */
+    @Deprecated
+    public Compra(String cpfCliente, String tituloLivro, int quantidade, double valorTotal,
                   String formaPagamento, LocalDateTime dataHora, String status) {
+        this(cpfCliente, tituloLivro, quantidade, formaPagamento, dataHora, status);
+        setValorTotal(valorTotal);
+    }
+
+    private Compra(String cpfCliente, String tituloLivro, int quantidade,
+                   String formaPagamento, LocalDateTime dataHora, String status) {
         this.cpfCliente = cpfCliente;
         this.tituloLivro = tituloLivro;
         this.quantidade = quantidade;
-        this.valorTotal = valorTotal;
         this.formaPagamento = formaPagamento;
         this.dataHora = dataHora;
         this.status = status;
+    }
+
+    public Compra(String cpfCliente, long idLivro, String formaPagamento, LocalDateTime dataHora) {
+        this(cpfCliente, null, 1, formaPagamento, dataHora, null);
+        this.idLivro = idLivro;
     }
 
     public String getCpfCliente() {
@@ -60,12 +73,23 @@ public class Compra {
         this.quantidade = quantidade;
     }
 
-    public double getValorTotal() {
+    /** Valor exato do registro; null antes de o serviço definir o total. */
+    public BigDecimal getValorTotalExato() {
         return valorTotal;
     }
 
-    public void setValorTotal(double valorTotal) {
+    public void setValorTotalExato(BigDecimal valorTotal) {
         this.valorTotal = valorTotal;
+    }
+
+    @Deprecated
+    public double getValorTotal() {
+        return valorTotal == null ? 0.0 : valorTotal.doubleValue();
+    }
+
+    @Deprecated
+    public void setValorTotal(double valorTotal) {
+        this.valorTotal = Double.isFinite(valorTotal) ? BigDecimal.valueOf(valorTotal) : null;
     }
 
     public String getFormaPagamento() {
@@ -98,8 +122,8 @@ public class Compra {
     }
 
     public Compra copia() {
-        Compra copia = new Compra(cpfCliente, tituloLivro, quantidade, valorTotal,
-                formaPagamento, dataHora, status);
+        Compra copia = new Compra(cpfCliente, tituloLivro, quantidade, formaPagamento, dataHora, status);
+        copia.valorTotal = valorTotal;
         copia.identidadeRegistro = identidadeRegistro;
         copia.idLivro = idLivro;
         return copia;
