@@ -130,4 +130,64 @@ class BalcaoServiceTest {
         assertEquals(new BigDecimal("35.00"), balcao.consultarCatalogo(null).get(0).getPreco());
         assertEquals(3, balcao.consultarCatalogo(null).size());
     }
+    @Test
+    void recusaPreservaResultadoMesmoSeOutraTentativaPagaAntesDaResposta() throws Exception {
+        ClienteService clientes = new ClienteService();
+        clientes.cadastrarCliente(new Cliente("Cliente Demo", CPF, "cliente@example.test", null));
+        java.util.concurrent.CountDownLatch recusaDecidida = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch responderRecusa = new java.util.concurrent.CountDownLatch(1);
+        CompraService compras = new CompraService(clientes, livros) {
+            @Override
+            public com.sebo.models.Compra confirmarPagamentoComSnapshot(
+                    com.sebo.models.Compra compra, com.sebo.service.EstrategiaPagamento estrategia) {
+                com.sebo.models.Compra resultado = super.confirmarPagamentoComSnapshot(compra, estrategia);
+                if ("PENDENTE".equals(resultado.getStatus())) {
+                    aguardarAprovacaoConcorrente();
+                }
+                return resultado;
+            }
+
+            @Override
+            public boolean confirmarPagamento(
+                    com.sebo.models.Compra compra, com.sebo.service.EstrategiaPagamento estrategia) {
+                boolean aprovada = super.confirmarPagamento(compra, estrategia);
+                if (!aprovada) {
+                    aguardarAprovacaoConcorrente();
+                }
+                return aprovada;
+            }
+
+            private void aguardarAprovacaoConcorrente() {
+                recusaDecidida.countDown();
+                try {
+                    assertTrue(responderRecusa.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                } catch (InterruptedException erro) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(erro);
+                }
+            }
+        };
+        BalcaoService concorrente = new BalcaoService(livros, clientes, compras, RELOGIO);
+        UUID id = concorrente.registrarVenda(CPF, primeiro.getId(), MeioPagamento.PIX).getId();
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            java.util.concurrent.Future<Venda> recusada = executor.submit(() -> concorrente.confirmarPix(id, false));
+            assertTrue(recusaDecidida.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertTrue(concorrente.consultarCatalogo("dom").get(0).isDisponivel());
+            assertThrows(IllegalStateException.class, () -> concorrente.consultarComprovante(id));
+            Venda aprovada = concorrente.confirmarPix(id, true);
+            responderRecusa.countDown();
+
+            assertEquals(StatusVenda.PENDENTE, recusada.get(5, java.util.concurrent.TimeUnit.SECONDS).getStatus());
+            assertEquals(StatusVenda.PAGA, aprovada.getStatus());
+            assertEquals(StatusVenda.PAGA, concorrente.consultarComprovante(id).getStatus());
+            assertThrows(IllegalStateException.class, () -> concorrente.confirmarPix(id, true));
+            assertFalse(concorrente.consultarCatalogo("dom").get(0).isDisponivel());
+            assertTrue(concorrente.consultarCatalogo("dom").get(1).isDisponivel());
+        } finally {
+            responderRecusa.countDown();
+            executor.shutdownNow();
+        }
+    }
+
 }
