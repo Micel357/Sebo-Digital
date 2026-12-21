@@ -1,0 +1,28 @@
+.app-root {
+    -fx-background-color: #f4f6f9;
+    -fx-font-family: "Segoe UI", Arial, sans-serif;
+}
+.topbar {
+    -fx-background-color: #182a42;
+    -fx-padding: 22 30 20 30;
+}
+.brand { -fx-text-fill: #f8fafc; -fx-font-size: 22px; -fx-font-weight: bold; }
+.subtitle { -fx-text-fill: #b9c9dc; -fx-font-size: 13px; }
+.content { -fx-padding: 22 28 24 28; }
+.section-title { -fx-text-fill: #182a42; -fx-font-size: 20px; -fx-font-weight: bold; }
+.helper { -fx-text-fill: #64748b; -fx-font-size: 12px; }
+.field-label { -fx-text-fill: #334155; -fx-font-size: 12px; -fx-font-weight: bold; }
+.search-field { -fx-pref-width: 260px; }
+.sale-row, .payment-row { -fx-padding: 5 0 5 0; }
+.sale-summary { -fx-text-fill: #182a42; -fx-font-size: 13px; -fx-font-weight: bold; }
+.message-ok { -fx-text-fill: #166534; -fx-background-color: #dcfce7; -fx-padding: 9 12; -fx-background-radius: 6; }
+.message-error { -fx-text-fill: #991b1b; -fx-background-color: #fee2e2; -fx-padding: 9 12; -fx-background-radius: 6; }
+.button-primary { -fx-background-color: #1d4ed8; -fx-text-fill: white; -fx-font-weight: bold; }
+.button-secondary { -fx-background-color: #e2e8f0; -fx-text-fill: #1e293b; }
+.button-danger { -fx-background-color: #fff1f2; -fx-text-fill: #be123c; }
+.button-primary, .button-secondary, .button-danger { -fx-padding: 9 13; -fx-background-radius: 6; }
+.catalog-table { -fx-background-color: white; -fx-border-color: #d8e0ea; -fx-border-radius: 7; }
+.catalog-table .column-header-background { -fx-background-color: #e9eef5; }
+.catalog-table .column-header .label { -fx-text-fill: #334155; -fx-font-weight: bold; }
+.catalog-table .table-row-cell:selected { -fx-background-color: #dbeafe; -fx-text-background-color: #172554; }
+.receipt-area { -fx-font-family: "Consolas", monospace; -fx-font-size: 12px; -fx-control-inner-background: white; }

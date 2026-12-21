@@ -24,6 +24,13 @@ Requisitos: JDK 11 ou superior e Maven.
 mvn clean verify
 ```
 
+## Balcão JavaFX local (v1.2.0)
+
+A demonstração desktop usa os casos de uso de `BalcaoService` com catálogo e
+clientes fictícios em memória. Pix e dinheiro são simulados; o comprovante
+não expõe CPF. Com JDK 11 ou superior, execute `mvn javafx:run` na raiz. O
+escopo e os limites estão em [docs/balcao-v1.2-12.3-javafx.md](docs/balcao-v1.2-12.3-javafx.md).
+
 A suíte padrão não precisa de um SQL Server ativo. O driver JDBC está no escopo `runtime`, e o smoke test do banco fica desativado a menos que seja solicitado explicitamente.
 
 ## Strategy no fluxo de compras (desafio DIO)
