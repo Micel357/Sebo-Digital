@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Separator?>
+<?import javafx.scene.control.TableColumn?>
+<?import javafx.scene.control.TableView?>
+<?import javafx.scene.control.TextArea?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<BorderPane xmlns="http://javafx.com/javafx/17.0.14" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="com.sebo.desktop.BalcaoController" styleClass="app-root">
+    <top>
+        <VBox spacing="5" styleClass="topbar">
+            <Label text="SEBO DIGITAL" styleClass="brand" />
+            <Label text="Balcão local · demonstração v1.2.0" styleClass="subtitle" />
+        </VBox>
+    </top>
+    <center>
+        <VBox spacing="14" styleClass="content">
+            <HBox spacing="12" alignment="CENTER_LEFT" styleClass="section-heading">
+                <VBox spacing="3" HBox.hgrow="ALWAYS">
+                    <Label text="Catálogo" styleClass="section-title" />
+                    <Label text="Escolha um exemplar. O preço e a disponibilidade vêm do núcleo." styleClass="helper" />
+                </VBox>
+                <TextField fx:id="filtroCatalogo" promptText="Filtrar títulos…" styleClass="search-field" />
+            </HBox>
+            <TableView fx:id="catalogoTabela" VBox.vgrow="ALWAYS" styleClass="catalog-table">
+                <columns>
+                    <TableColumn fx:id="idColuna" text="ID" prefWidth="64" />
+                    <TableColumn fx:id="tituloColuna" text="Título" prefWidth="190" />
+                    <TableColumn fx:id="autorColuna" text="Autor" prefWidth="225" />
+                    <TableColumn fx:id="estadoColuna" text="Estado" prefWidth="105" />
+                    <TableColumn fx:id="precoColuna" text="Preço" prefWidth="105" />
+                    <TableColumn fx:id="disponibilidadeColuna" text="Disponibilidade" prefWidth="145" />
+                </columns>
+            </TableView>
+            <HBox spacing="10" alignment="CENTER_LEFT" styleClass="sale-row">
+                <VBox spacing="5" HBox.hgrow="ALWAYS">
+                    <Label text="Cliente" styleClass="field-label" />
+                    <HBox spacing="8">
+                        <ComboBox fx:id="clienteCombo" promptText="Escolha um cliente" prefWidth="230" />
+                        <Button fx:id="selecionarClienteBotao" text="Selecionar" onAction="#selecionarCliente" styleClass="button-secondary" />
+                    </HBox>
+                    <Label fx:id="clienteSelecionado" text="Nenhum cliente selecionado" styleClass="helper" />
+                </VBox>
+                <Separator orientation="VERTICAL" />
+                <VBox spacing="5">
+                    <Label text="Meio da venda" styleClass="field-label" />
+                    <ComboBox fx:id="meioPagamentoCombo" prefWidth="150" />
+                    <Button fx:id="iniciarVendaBotao" text="Iniciar venda" onAction="#iniciarVenda" styleClass="button-primary" />
+                </VBox>
+            </HBox>
+            <Separator />
+            <HBox spacing="8" alignment="CENTER_LEFT" styleClass="payment-row">
+                <Button fx:id="pixAprovadoBotao" text="Pix aprovado (simulado)" onAction="#confirmarPixAprovado" styleClass="button-primary" />
+                <Button fx:id="pixRecusadoBotao" text="Pix recusado (simulado)" onAction="#recusarPix" styleClass="button-secondary" />
+                <TextField fx:id="dinheiroRecebido" promptText="Dinheiro recebido (ex.: 35,00 ou 35.00)" prefWidth="245" />
+                <Button fx:id="dinheiroBotao" text="Confirmar dinheiro" onAction="#confirmarDinheiro" styleClass="button-secondary" />
+                <Button fx:id="cancelarVendaBotao" text="Cancelar venda" onAction="#cancelarVenda" styleClass="button-danger" />
+                <Button fx:id="comprovanteBotao" text="Consultar comprovante" onAction="#consultarComprovante" styleClass="button-secondary" />
+            </HBox>
+            <Label fx:id="vendaAtual" text="Nenhuma venda iniciada" styleClass="sale-summary" />
+            <Label fx:id="mensagem" text="Os pagamentos desta demonstração são simulados." styleClass="message-ok" wrapText="true" />
+            <TextArea fx:id="recibo" editable="false" wrapText="true"
+                      promptText="O comprovante aparecerá aqui após a aprovação. Ele não contém CPF."
+                      prefRowCount="5" styleClass="receipt-area" />
+        </VBox>
+    </center>
+</BorderPane>
