@@ -27,4 +27,4 @@ jobs:
           cache: maven
 
       - name: Executar testes
-        run: mvn --batch-mode --no-transfer-progress clean verify
+        run: xvfb-run -a mvn --batch-mode --no-transfer-progress clean verify
